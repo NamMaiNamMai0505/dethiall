@@ -493,7 +493,36 @@ class EssayExamController extends Controller
         return view('essay-exam::minutes', compact('even', 'odd', 'className', 'autoPrint', 'representativeName'));
     }
 
+    /**
+     * Khoá các kế hoạch thi cùng lớp - môn - ngày trong transaction: hai request
+     * rút đề đồng thời không thể cùng lọt qua bước kiểm tra trùng.
+     */
     public function drawStore(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'class_id' => 'required|exists:classes,id',
+            'subject_id' => 'required|exists:subjects,id',
+            'plan_id' => 'required|exists:exam_organization_plans,id',
+        ]);
+
+        // Đọc ngày thi TRƯỚC transaction: mọi câu SELECT thường bên trong
+        // transaction sẽ chốt snapshot (REPEATABLE READ) trước khi chờ khoá,
+        // khiến bước kiểm tra trùng sau đó không thấy phiếu vừa được ghi.
+        $examDate = ExamOrganizationPlan::whereKey($data['plan_id'])->value('exam_date');
+
+        return DB::transaction(function () use ($request, $data, $examDate): RedirectResponse {
+            ExamOrganizationPlan::query()
+                ->where('class_id', $data['class_id'])
+                ->where('subject_id', $data['subject_id'])
+                ->whereDate('exam_date', $examDate)
+                ->lockForUpdate()
+                ->get();
+
+            return $this->createDraw($request);
+        });
+    }
+
+    private function createDraw(Request $request): RedirectResponse
     {
         $data = $request->validate(['specialization_id' => 'required|exists:specializations,id', 'subject_id' => 'required|exists:subjects,id', 'exam_type' => 'required|in:Tự luận,Tích hợp', 'draw_type' => 'required|in:EVEN,ODD', 'paper_number' => 'nullable|in:1,2', 'class_id' => 'required|exists:classes,id', 'plan_id' => 'required|exists:exam_organization_plans,id', 'location' => 'nullable|string|max:255']);
         $examPlan = ExamOrganizationPlan::findOrFail($data['plan_id']);
