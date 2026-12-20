@@ -2,6 +2,11 @@
 
 @section('title', $course->title)
 
+@push('styles')
+    <link rel="stylesheet" href="{{ asset('assets/lms-tokens.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/lms-exam.css') }}">
+@endpush
+
 @section('content')
 @php
     $teachMode = !empty($teachMode);
@@ -601,7 +606,7 @@
      [data-panel="exam"] #exam-lesson-plan .exam-lesson-count:focus { border-color:#0d9488; outline:2px solid rgba(13,148,136,.15); }
      @media (max-width:800px) { [data-panel="exam"] #bank-import-form { grid-template-columns:1fr; } [data-panel="exam"] #bank-import-form button { width:100%; } }
 </style>
-<section class="lms-panel {{ $activeTab === 'exam' ? 'is-active' : '' }}" data-panel="exam">
+<section class="lms-panel {{ $activeTab === 'exam' ? 'is-active' : '' }}" data-panel="exam" data-theme="light">
     <div class="grid lg:grid-cols-2 gap-4">
         {{-- NHCH --}}
         <div class="space-y-4">
@@ -617,12 +622,13 @@
                     <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-100 text-teal-700"><i class="bi bi-cloud-arrow-up"></i></div>
                     <div><div class="text-sm font-bold text-slate-800">Import ngân hàng trắc nghiệm</div><div class="text-xs text-slate-500">Chọn bài học và tải file câu hỏi. Lớp, môn đã lấy theo khóa học này.</div></div>
                 </div>
+                <div class="mb-3"><a href="{{ asset('samples/essay-exam/Mau_import_5_dang_trac_nghiem.docx') }}" download class="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100"><i class="bi bi-download"></i>Tải file Word mẫu 5 dạng câu hỏi</a></div>
                 <form id="bank-import-form" method="POST" action="{{ route('lms.teach.exam-banks.import', $course) }}" enctype="multipart/form-data" class="mb-3" data-turbo="false">
                     @csrf
                     <div class="import-field"><label class="import-label" for="bank-import-lesson"><span class="mr-1 text-teal-600">01</span> Chọn bài học</label><select id="bank-import-lesson" name="lms_lesson_id" required data-native-select="1"><option value="">Chọn một bài học *</option>@foreach($course->lessons as $lesson)<option value="{{ $lesson->id }}">{{ $lesson->sort_order }}. {{ $lesson->title }}</option>@endforeach</select></div>
                     <div class="import-field"><label class="import-label" for="bank-import-file"><span class="mr-1 text-teal-600">02</span> File câu hỏi</label><input id="bank-import-file" type="file" name="file" required accept=".txt,.csv,.tsv,.doc,.docx"></div>
                     <button type="submit"><i class="bi bi-upload mr-1"></i> Import câu hỏi</button>
-                    <div class="import-help"><i class="bi bi-info-circle mr-1"></i> Hỗ trợ .DOC, .DOCX, .TXT, .CSV, .TSV · File gồm câu hỏi A-D và dòng ANSWER: A/B/C/D · Ngân hàng sẽ ở trạng thái bản nháp để kiểm tra và gửi duyệt.</div>
+                    <div class="import-help"><i class="bi bi-info-circle mr-1"></i> Hỗ trợ .DOC, .DOCX, .TXT, .CSV, .TSV · Có thể trộn 5 dạng: nhiều đáp án, chọn/điền chỗ trống, đúng-sai, kéo thả. Dùng nhãn [LOẠI CÂU] và dòng ANSWER: như file mẫu. Ngân hàng sẽ ở trạng thái bản nháp để kiểm tra và gửi duyệt.</div>
                 </form>
                 @php
                     $approvedQuestions = $questionBanks->where('status', 'APPROVED')->flatMap(fn ($approvedBank) => $approvedBank->questions);
@@ -735,13 +741,18 @@
                                             @method('PUT')
                                             <select name="type" class="w-full border rounded-lg text-sm px-2 py-1.5">
                                                 <option value="mcq" @selected($q->type === 'mcq')>Trắc nghiệm (MCQ)</option>
+                                                <option value="mcq_multi" @selected($q->type === 'mcq_multi')>Nhiều đáp án đúng</option>
+                                                <option value="fill_select" @selected($q->type === 'fill_select')>Chọn đáp án điền chỗ trống</option>
+                                                <option value="fill_blank" @selected($q->type === 'fill_blank')>Điền chỗ trống</option>
+                                                <option value="drag_drop" @selected($q->type === 'drag_drop')>Kéo thả đáp án</option>
                                                 <option value="true_false" @selected($q->type === 'true_false')>Đúng / Sai</option>
                                                 <option value="short" @selected($q->type === 'short')>Điền ngắn</option>
                                             </select>
                                             <textarea name="stem" required rows="2" class="w-full border rounded-lg text-sm px-2 py-1.5">{{ $q->stem }}</textarea>
                                             <textarea name="options" rows="2" class="w-full border rounded-lg text-sm px-2 py-1.5" placeholder="MCQ: mỗi dòng 1 PA">{{ $optsText }}</textarea>
-                                            <input name="correct_answer" required value="{{ $q->correctAnswerLabel() }}"
+                                            <input name="correct_answer" required value="{{ $q->correctAnswerInput() }}"
                                                    class="w-full border rounded-lg text-sm px-2 py-1.5" placeholder="Đáp án">
+                                            <p class="text-[11px] leading-4 text-slate-500">Điền chỗ trống: nhiều cách viết đúng cách nhau bằng dấu <b>/</b> — ví dụ <code>Vmax / V max / Vận tốc tối đa</code>; học viên gõ đúng một cách là được tính đúng.</p>
                                             <div class="flex gap-2 items-center">
                                                 <input type="number" step="0.1" name="points" value="{{ $q->points }}" min="0"
                                                        class="w-20 border rounded-lg text-sm px-2 py-1.5">
@@ -761,6 +772,10 @@
                             <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">+ Thêm câu</div>
                             <select name="type" class="tom-select w-full" data-tom-select>
                                 <option value="mcq">Trắc nghiệm (MCQ)</option>
+                                <option value="mcq_multi">Nhiều đáp án đúng</option>
+                                <option value="fill_select">Chọn đáp án điền chỗ trống</option>
+                                <option value="fill_blank">Điền chỗ trống</option>
+                                <option value="drag_drop">Kéo thả đáp án</option>
                                 <option value="true_false">Đúng / Sai</option>
                                 <option value="short">Điền ngắn</option>
                             </select>
@@ -769,8 +784,9 @@
                             <textarea name="options" rows="3" placeholder="MCQ: mỗi dòng 1 phương án"
                                       class="w-full border rounded-lg text-sm px-3 py-2"></textarea>
                             <input name="correct_answer" required
-                                   placeholder="Đáp án: A/B/C/D / true|false / text"
+                                   placeholder="A, C / 1=A, 2=B / Hà Nội / Đúng"
                                    class="w-full border rounded-lg text-sm px-3 py-2">
+                            <p class="text-[11px] leading-4 text-slate-500">Điền chỗ trống: nhiều cách viết đúng cách nhau bằng dấu <b>/</b> — ví dụ <code>Vmax / V max / Vận tốc tối đa</code>; học viên gõ đúng một cách là được tính đúng.</p>
                             <div class="flex flex-wrap gap-2 items-center">
                                 <input type="number" step="0.1" name="points" value="1" min="0"
                                        class="w-24 border rounded-lg text-sm px-2 py-1.5" title="Điểm">
@@ -3192,4 +3208,8 @@
     refreshExamLessonPlan();
 })();
 </script>
+@endpush
+
+@push('scripts')
+    <script src="{{ asset('assets/lms-exam.js') }}" defer></script>
 @endpush

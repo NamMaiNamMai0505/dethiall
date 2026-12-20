@@ -9,12 +9,15 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Route;
 use Modules\EssayExam\Controllers\EssayExamController;
 use Modules\EssayExam\Models\EssayExam;
 use Modules\EssayExam\Models\EssayExamDraw;
+use Modules\Specialization\Models\Specialization;
+use Modules\Subject\Models\Subject;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class EssayExamWorkflowTest extends TestCase
@@ -139,7 +142,7 @@ class EssayExamWorkflowTest extends TestCase
         $user = new EssayExamTestUser(['faculty-manager']);
         $user->id = 1;
         $user->unit_id = 10;
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
 
         $request = Request::create('/essay-exams', 'GET');
         $request->setUserResolver(fn () => $user);
@@ -157,14 +160,40 @@ class EssayExamWorkflowTest extends TestCase
         $request = Request::create('/essay-exams/mine', 'GET', ['teacher_id' => 3]);
         $request->setUserResolver(fn () => $user);
 
-        $this->assertSame([1], (new EssayExamController())->mine($request)->getData()['exams']->pluck('id')->all());
+        $this->assertSame([1], (new EssayExamController)->mine($request)->getData()['exams']->pluck('id')->all());
+    }
+
+    public function test_my_exams_keeps_imported_drafts_visible_after_filters_and_reload(): void
+    {
+        EssayExam::findOrFail(1)->update(['source_document_path' => 'essay-exam/imports/draft.docx']);
+        $user = new EssayExamTestUser(['instructor']);
+        $user->id = 2;
+        $request = Request::create('/essay-exams/mine', 'GET', ['status' => 'APPROVED', 'search' => 'nothing']);
+        $request->setUserResolver(fn () => $user);
+
+        $data = (new EssayExamController)->mine($request)->getData();
+
+        $this->assertSame([], $data['exams']->pluck('id')->all());
+        $this->assertSame([1], $data['draftImports']->pluck('id')->all());
+    }
+
+    public function test_both_lists_remind_authors_about_unsubmitted_drafts_without_an_import_file(): void
+    {
+        $user = new EssayExamTestUser(['manager']);
+        $user->id = 2;
+        $request = Request::create('/essay-exams', 'GET', ['status' => 'APPROVED']);
+        $request->setUserResolver(fn () => $user);
+        $controller = new EssayExamController;
+
+        $this->assertSame([1], $controller->index($request)->getData()['draftImports']->pluck('id')->all());
+        $this->assertSame([1], $controller->mine($request)->getData()['draftImports']->pluck('id')->all());
     }
 
     public function test_both_exam_lists_apply_each_training_filter(): void
     {
         $user = new EssayExamTestUser(['manager']);
         $user->id = 2;
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
 
         foreach (['training_system_id' => 1, 'specialization_id' => 1, 'class_id' => 1] as $field => $value) {
             $request = Request::create('/essay-exams', 'GET', [$field => $value]);
@@ -188,7 +217,7 @@ class EssayExamWorkflowTest extends TestCase
         DB::table('classes')->insert(['id' => 3, 'name' => 'Lop C', 'code' => 'C1', 'specialization_id' => 3]);
         $user = new EssayExamTestUser(['instructor']);
         $user->id = 2;
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
 
         $request = Request::create('/essay-exams/mine', 'GET');
         $request->setUserResolver(fn () => $user);
@@ -204,15 +233,15 @@ class EssayExamWorkflowTest extends TestCase
 
     public function test_exam_title_uses_subject_abbreviation_and_class_code(): void
     {
-        $title = new \ReflectionMethod(new EssayExamController(), 'examTitle');
+        $title = new \ReflectionMethod(new EssayExamController, 'examTitle');
 
-        $this->assertSame('Bộ ĐTTL môn MA Lớp A1', $title->invoke(new EssayExamController(), 1, 1));
+        $this->assertSame('Bộ ĐTTL môn MA Lớp A1', $title->invoke(new EssayExamController, 1, 1));
     }
 
     public function test_exam_codes_are_six_characters_and_skip_existing_codes(): void
     {
         DB::table('essay_exams')->insert(['id' => 3, 'code' => 'TL0001', 'title' => 'Existing', 'subject_id' => 1, 'class_id' => 1, 'created_by_user_id' => 2, 'created_at' => now(), 'updated_at' => now()]);
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
         $nextCode = new \ReflectionMethod($controller, 'nextExamCode');
 
         $this->assertSame('TL0002', $nextCode->invoke($controller));
@@ -223,19 +252,66 @@ class EssayExamWorkflowTest extends TestCase
     public function test_exam_code_sequence_stops_at_9999(): void
     {
         DB::table('essay_exam_code_sequences')->where('id', 1)->update(['last_number' => 9998]);
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
         $nextCode = new \ReflectionMethod($controller, 'nextExamCode');
 
         $this->assertSame('TL9999', $nextCode->invoke($controller));
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $this->expectException(HttpException::class);
         $nextCode->invoke($controller);
     }
 
-    public function test_paper_code_matches_the_live_draw_format(): void
+    public function test_exam_code_sequence_initializes_when_imported_database_has_no_row(): void
     {
-        $exam = new EssayExam(['code' => 'CĐĐD2B2-B_6720301_M078K7-01']);
+        DB::table('essay_exam_code_sequences')->delete();
+        $controller = new EssayExamController;
+        $nextCode = new \ReflectionMethod($controller, 'nextExamCode');
 
-        $this->assertSame('CĐĐD2B2-B_6720301_M078K7-01-D03', $exam->paperCode(3));
+        $this->assertSame('TL0001', $nextCode->invoke($controller));
+        $this->assertSame(1, (int) DB::table('essay_exam_code_sequences')->where('id', 1)->value('last_number'));
+    }
+
+    public function test_paper_code_joins_bank_code_and_padded_paper_number(): void
+    {
+        $this->assertSame('TL001D01', (new EssayExam(['code' => 'TL001']))->paperCode(1));
+        $this->assertSame('TL0001D03', (new EssayExam(['code' => 'TL0001']))->paperCode(3));
+    }
+
+    public function test_paper_code_uses_only_the_bank_code_even_when_subject_metadata_exists(): void
+    {
+        $specialization = new Specialization([
+            'name' => 'Điều dưỡng', 'code' => 'B.6720301', 'major_code' => '6720301',
+        ]);
+        $subject = new Subject(['code' => 'DDCB']);
+        $subject->setRelation('specialization', $specialization);
+        $exam = new EssayExam(['code' => 'DD2026-ĐE_DIEU_DUONG_UNIQUE']);
+        $exam->setRelation('subject', $subject);
+
+        $this->assertSame('DD2026-ĐE_DIEU_DUONG_UNIQUED07', $exam->paperCode(7));
+
+        $exam->code = 'TL0003';
+        $this->assertSame('TL0003D07', $exam->paperCode(7));
+    }
+
+    public function test_imported_paper_codes_follow_each_bank_code_for_the_same_subject(): void
+    {
+        Schema::table('specializations', function (Blueprint $table): void {
+            $table->string('code')->nullable();
+            $table->string('major_code')->nullable();
+        });
+        Schema::table('subjects', fn (Blueprint $table) => $table->string('code')->nullable());
+        DB::table('specializations')->where('id', 1)->update(['name' => 'Điều dưỡng', 'code' => 'B.6720301', 'major_code' => '6720301']);
+        DB::table('subjects')->where('id', 1)->update(['code' => 'DDCB']);
+        DB::table('essay_exams')->insert([
+            ['id' => 3, 'code' => 'DD2026-ĐE_DIEU_DUONG_UNIQUE', 'title' => 'Imported old bank',
+                'subject_id' => 1, 'class_id' => 1, 'created_by_user_id' => 2,
+                'source_document_path' => 'essay-exam/imports/old.docx', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 4, 'code' => 'TL0001', 'title' => 'Imported new bank',
+                'subject_id' => 1, 'class_id' => 1, 'created_by_user_id' => 2,
+                'source_document_path' => null, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $this->assertSame('DD2026-ĐE_DIEU_DUONG_UNIQUED07', EssayExam::findOrFail(3)->paperCode(7));
+        $this->assertSame('TL0001D07', EssayExam::findOrFail(4)->paperCode(7));
     }
 
     public function test_original_pdf_is_accessible_during_review_but_archived_after_approval(): void
@@ -251,10 +327,10 @@ class EssayExamWorkflowTest extends TestCase
         $request = Request::create('/essay-exams/1/source-pdf');
         $request->setUserResolver(fn () => $owner);
 
-        $this->assertSame(200, (new EssayExamController())->sourcePdf($request, $exam)->getStatusCode());
+        $this->assertSame(200, (new EssayExamController)->sourcePdf($request, $exam)->getStatusCode());
 
         $exam->update(['status' => 'APPROVED']);
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
         $archive = new \ReflectionMethod($controller, 'archiveImportedSources');
         $archive->invoke($controller, $exam, null);
         Storage::disk('local')->assertMissing($path);
@@ -262,7 +338,7 @@ class EssayExamWorkflowTest extends TestCase
         try {
             $controller->sourcePdf($request, $exam->fresh());
             $this->fail('The owner must not see the archived original PDF.');
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+        } catch (HttpException $exception) {
             $this->assertSame(403, $exception->getStatusCode());
         }
     }
@@ -284,7 +360,7 @@ class EssayExamWorkflowTest extends TestCase
     public function test_text_import_also_creates_a_private_pdf_original(): void
     {
         Storage::fake('local');
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
         $store = new \ReflectionMethod($controller, 'storeImportDocumentAsPdf');
         $paths = $store->invoke($controller, UploadedFile::fake()->createWithContent('de-thi.txt', "Cau 1\nDap an"), 'TMP-TEST');
 
@@ -326,7 +402,7 @@ class EssayExamWorkflowTest extends TestCase
         DB::table('essay_exam_questions')->insert(['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 1, 'paper_status' => 'APPROVED', 'content' => 'Question', 'answer' => 'Answer', 'points' => 2]);
         DB::table('essay_exam_draws')->insert(['id' => 1, 'essay_exam_id' => 1, 'paper_number' => 1, 'draw_code' => 'RT-001', 'draw_type' => 'EVEN', 'class_name' => 'Lop A', 'exam_date' => '2026-09-24', 'exam_time' => '08:00', 'drawn_at' => now()->subDays(5), 'created_at' => now(), 'updated_at' => now()]);
         $draw = EssayExamDraw::findOrFail(1);
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
 
         $examHtml = $controller->printDraw(Request::create('/draw/1/print'), $draw)->render();
         $answersHtml = $controller->printDraw(Request::create('/draw/1/print', 'GET', ['answers' => 1]), $draw)->render();
@@ -351,9 +427,9 @@ class EssayExamWorkflowTest extends TestCase
         ]);
 
         try {
-            (new EssayExamController())->drawStore($request);
+            (new EssayExamController)->drawStore($request);
             $this->fail('A mismatched exam plan must be rejected.');
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+        } catch (HttpException $exception) {
             $this->assertSame(422, $exception->getStatusCode());
         }
     }
@@ -377,15 +453,62 @@ class EssayExamWorkflowTest extends TestCase
         ]);
         $request->setUserResolver(fn () => $user);
 
-        (new EssayExamController())->drawStore($request);
+        (new EssayExamController)->drawStore($request);
 
         $draw = EssayExamDraw::query()->firstOrFail();
         $this->assertSame(1, (int) $draw->essay_exam_id);
         $this->assertSame(2, (int) $draw->paper_number);
-        $html = (new EssayExamController())->printDraw(Request::create('/draw/'.$draw->id.'/print'), $draw)->render();
+        $html = (new EssayExamController)->printDraw(Request::create('/draw/'.$draw->id.'/print'), $draw)->render();
         $this->assertStringContainsString('Correct class question', $html);
         $this->assertStringNotContainsString('Other class question', $html);
-        $this->assertStringContainsString('TMP-A-D02', $html);
+        $this->assertStringContainsString('TMP-AD02', $html);
+    }
+
+    public function test_draw_limit_applies_to_exam_date_and_allows_another_date(): void
+    {
+        DB::table('essay_exam_questions')->insert([
+            ['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 1, 'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Question'],
+            // Phiếu chẵn và phiếu lẻ của cùng ngày phải là hai đề khác nhau.
+            ['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 2, 'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Question 2'],
+        ]);
+        $firstDate = today()->addDay()->toDateString();
+        $secondDate = today()->addDays(2)->toDateString();
+        DB::table('exam_organization_plans')->insert([
+            ['id' => 1, 'class_id' => 1, 'subject_id' => 1, 'exam_date' => $firstDate, 'exam_time' => '08:00'],
+            ['id' => 2, 'class_id' => 1, 'subject_id' => 1, 'exam_date' => $secondDate, 'exam_time' => '08:00'],
+        ]);
+        foreach (['EVEN', 'ODD'] as $index => $drawType) {
+            DB::table('essay_exam_draws')->insert([
+                'essay_exam_id' => 1, 'paper_number' => 1, 'draw_code' => 'RT-OLD-'.$index,
+                'draw_type' => $drawType, 'class_name' => 'Lop A', 'exam_date' => $firstDate,
+                'drawn_at' => now()->subDays(5), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $user = new EssayExamTestUser(['manager']);
+        $user->id = 1;
+        $user->instructor_id = 1;
+        $draw = function (int $planId, string $drawType) use ($user): void {
+            $request = Request::create('/essay-exams/draw', 'POST', [
+                'specialization_id' => 1, 'subject_id' => 1, 'class_id' => 1,
+                'plan_id' => $planId, 'exam_type' => 'Tự luận', 'draw_type' => $drawType,
+            ]);
+            $request->setUserResolver(fn () => $user);
+            (new EssayExamController)->drawStore($request);
+        };
+
+        foreach (['EVEN', 'ODD'] as $drawType) {
+            try {
+                $draw(1, $drawType);
+                $this->fail('A second draw of the same type on the same exam date must be rejected.');
+            } catch (HttpException $exception) {
+                $this->assertSame(422, $exception->getStatusCode());
+            }
+        }
+
+        $draw(2, 'EVEN');
+        $draw(2, 'ODD');
+        $this->assertSame(2, EssayExamDraw::whereDate('exam_date', $secondDate)->count());
     }
 
     public function test_faculty_review_is_limited_to_its_unit_and_cannot_use_bgh_print(): void
@@ -393,7 +516,7 @@ class EssayExamWorkflowTest extends TestCase
         $faculty = new EssayExamTestUser(['faculty-manager']);
         $faculty->id = 1;
         $faculty->unit_id = 10;
-        $controller = new EssayExamController();
+        $controller = new EssayExamController;
         $review = new \ReflectionMethod($controller, 'canReviewExamStage');
 
         $this->assertTrue($review->invoke($controller, $faculty, EssayExam::findOrFail(1), 'PENDING_DEPT'));
@@ -405,9 +528,115 @@ class EssayExamWorkflowTest extends TestCase
         try {
             $controller->savePrintedApprovalDocument($request, EssayExam::findOrFail(1));
             $this->fail('Faculty must not finalize a BGH print.');
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+        } catch (HttpException $exception) {
             $this->assertSame(403, $exception->getStatusCode());
         }
+    }
+
+    public function test_printing_a_pending_exam_does_not_approve_or_sign_it(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('essay-exam/imports/pending.pdf', '%PDF-1.4 test');
+        EssayExam::findOrFail(1)->update(['status' => 'PENDING_BGH', 'source_pdf_path' => 'essay-exam/imports/pending.pdf']);
+        $reviewer = new EssayExamTestUser(['bgh']);
+        $reviewer->id = 3;
+        $request = Request::create('/essay-exams/approval/print/1', 'POST', ['print_mode' => 'unsigned']);
+        $request->setUserResolver(fn () => $reviewer);
+
+        $response = (new EssayExamController)->savePrintedApprovalDocument($request, EssayExam::findOrFail(1));
+
+        $this->assertSame(200, $response->status());
+        $this->assertSame('PENDING_BGH', EssayExam::findOrFail(1)->status);
+        $this->assertSame('essay-exam/imports/pending.pdf', EssayExam::findOrFail(1)->source_pdf_path);
+        $this->assertStringContainsString('source-pdf', $response->getData(true)['print_url']);
+    }
+
+    public function test_even_and_odd_draws_of_the_same_day_use_two_different_papers(): void
+    {
+        DB::table('essay_exams')->where('id', 1)->update(['exam_type' => 'Tự luận']);
+        DB::table('essay_exam_questions')->insert([
+            ['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 1, 'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Đề số 1'],
+            ['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 2, 'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Đề số 2'],
+        ]);
+        DB::table('exam_organization_plans')->insert(['id' => 1, 'class_id' => 1, 'subject_id' => 1, 'exam_date' => today()->addDay()->toDateString(), 'exam_time' => '08:00']);
+
+        $user = new EssayExamTestUser(['manager']);
+        $user->id = 1;
+        $user->instructor_id = 1;
+        foreach (['EVEN', 'ODD'] as $drawType) {
+            $request = Request::create('/essay-exams/draw', 'POST', [
+                'specialization_id' => 1, 'subject_id' => 1, 'class_id' => 1,
+                'plan_id' => 1, 'exam_type' => 'Tự luận', 'draw_type' => $drawType,
+            ]);
+            $request->setUserResolver(fn () => $user);
+            (new EssayExamController)->drawStore($request);
+        }
+
+        $papers = EssayExamDraw::query()->pluck('paper_number')->map(fn ($paper) => (int) $paper)->sort()->values()->all();
+        $this->assertSame([1, 2], $papers);
+    }
+
+    public function test_draw_is_rejected_when_no_other_paper_is_left_for_the_second_type(): void
+    {
+        DB::table('essay_exams')->where('id', 1)->update(['exam_type' => 'Tự luận']);
+        DB::table('essay_exam_questions')->insert([
+            'essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 1,
+            'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Đề duy nhất',
+        ]);
+        DB::table('exam_organization_plans')->insert(['id' => 1, 'class_id' => 1, 'subject_id' => 1, 'exam_date' => today()->addDay()->toDateString(), 'exam_time' => '08:00']);
+
+        $user = new EssayExamTestUser(['manager']);
+        $user->id = 1;
+        $user->instructor_id = 1;
+        $draw = function (string $drawType) use ($user): void {
+            $request = Request::create('/essay-exams/draw', 'POST', [
+                'specialization_id' => 1, 'subject_id' => 1, 'class_id' => 1,
+                'plan_id' => 1, 'exam_type' => 'Tự luận', 'draw_type' => $drawType,
+            ]);
+            $request->setUserResolver(fn () => $user);
+            (new EssayExamController)->drawStore($request);
+        };
+
+        $draw('EVEN');
+        try {
+            $draw('ODD');
+            $this->fail('Phiếu lẻ không được dùng lại đề đã rút cho phiếu chẵn.');
+        } catch (HttpException $exception) {
+            $this->assertSame(422, $exception->getStatusCode());
+        }
+        $this->assertSame(1, EssayExamDraw::count());
+    }
+
+    public function test_minutes_only_use_draws_of_the_requested_exam_date(): void
+    {
+        DB::table('essay_exams')->where('id', 1)->update(['exam_type' => 'Tự luận']);
+        DB::table('essay_exam_questions')->insert([
+            ['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 1, 'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Đề 1'],
+            ['essay_exam_id' => 1, 'question_number' => 1, 'paper_number' => 2, 'paper_status' => 'APPROVED', 'question_type' => 'essay', 'content' => 'Đề 2'],
+        ]);
+        $firstDate = today()->addDay()->toDateString();
+        $secondDate = today()->addDays(2)->toDateString();
+        DB::table('essay_exam_draws')->insert([
+            ['essay_exam_id' => 1, 'paper_number' => 1, 'draw_code' => 'RT-E1', 'draw_type' => 'EVEN', 'class_name' => 'Lop A', 'exam_date' => $firstDate, 'drawn_at' => now(), 'created_at' => now(), 'updated_at' => now()],
+            ['essay_exam_id' => 1, 'paper_number' => 2, 'draw_code' => 'RT-O1', 'draw_type' => 'ODD', 'class_name' => 'Lop A', 'exam_date' => $firstDate, 'drawn_at' => now(), 'created_at' => now(), 'updated_at' => now()],
+            ['essay_exam_id' => 1, 'paper_number' => 1, 'draw_code' => 'RT-E2', 'draw_type' => 'EVEN', 'class_name' => 'Lop A', 'exam_date' => $secondDate, 'drawn_at' => now(), 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $controller = new EssayExamController;
+        try {
+            $controller->minutes(Request::create('/essay-exams/draw/minutes', 'GET', [
+                'class_name' => 'Lop A', 'subject_id' => 1, 'exam_date' => $secondDate,
+            ]));
+            $this->fail('Ngày thi thứ hai thiếu phiếu lẻ nên phải báo lỗi, không ghép với phiếu lẻ ngày khác.');
+        } catch (HttpException $exception) {
+            $this->assertSame(422, $exception->getStatusCode());
+        }
+
+        $view = $controller->minutes(Request::create('/essay-exams/draw/minutes', 'GET', [
+            'class_name' => 'Lop A', 'subject_id' => 1, 'exam_date' => $firstDate,
+        ]));
+        $this->assertSame('RT-E1', $view->getData()['even']->draw_code);
+        $this->assertSame('RT-O1', $view->getData()['odd']->draw_code);
     }
 }
 

@@ -28,8 +28,10 @@ class AuditSignedEssayDocuments extends Command
 {
     protected $signature = 'essay-exam:audit-signed-documents
         {--from= : Chỉ xét hồ sơ ký từ ngày này (YYYY-MM-DD)}
+        {--codes= : Chỉ xét các mã quyết định này, cách nhau bằng dấu phẩy}
+        {--no-author : Chỉ xét hồ sơ không có người soạn (bộ đề đã mất hoặc thiếu người soạn)}
         {--delete : Xóa hồ sơ ký không còn bộ đề trong ngân hàng đề}
-        {--log= : Ghi báo cáo ra CSV (đường dẫn tính từ thư mục dự án)}
+        {--log= : Ghi báo cáo ra CSV (đường tính từ thư mục dự án)}
         {--connection= : Kết nối CSDL chứa bảng essay_exam_* (mặc định tự dò lms)}';
 
     protected $description = 'Ghi lại mã đề, năm học, học kì của file đề đã ký và xóa hồ sơ không còn trong ngân hàng đề';
@@ -49,6 +51,21 @@ class AuditSignedEssayDocuments extends Command
         }
 
         $documents = $this->documents($connection, $from);
+        $codes = $this->parseCodes();
+
+        if ($codes !== []) {
+            $found = array_map(fn (object $row) => (string) $row->decision_code, $documents);
+            $missing = array_values(array_diff($codes, $found));
+            $documents = array_values(array_filter($documents, fn (object $row) => in_array((string) $row->decision_code, $codes, true)));
+
+            if ($missing !== []) {
+                $this->warn('Không tìm thấy hồ sơ: '.implode(', ', $missing));
+            }
+        }
+
+        if ($this->option('no-author')) {
+            $documents = array_values(array_filter($documents, fn (object $row) => ! $this->hasAuthor($row)));
+        }
 
         if ($documents === []) {
             $this->info('Không có hồ sơ file đề đã ký nào trong khoảng lọc.');
@@ -57,9 +74,13 @@ class AuditSignedEssayDocuments extends Command
         }
 
         $unlinked = array_values(array_filter($documents, fn (object $row) => $row->exam_id === null));
-        $relinked = $this->matchByTitle($connection, $unlinked);
+        // Chỉ định đúng mã quyết định hoặc lọc theo người soạn thì xóa theo đúng ý người chạy,
+        // không "cứu" theo tên bộ đề trùng.
+        $relinked = $codes === [] && ! $this->option('no-author') ? $this->matchByTitle($connection, $unlinked) : [];
         $linkBreaks = array_filter($unlinked, fn (object $row) => isset($relinked[$row->id]));
-        $orphans = array_values(array_filter($unlinked, fn (object $row) => ! isset($relinked[$row->id])));
+        $orphans = $this->option('no-author')
+            ? $documents
+            : array_values(array_filter($unlinked, fn (object $row) => ! isset($relinked[$row->id])));
 
         $this->table(
             ['#', 'Mã quyết định', 'Bộ đề đã ký', 'Ngày ký', 'Mã đề', 'Năm học', 'Học kì', 'Trạng thái'],
@@ -79,14 +100,17 @@ class AuditSignedEssayDocuments extends Command
         $this->reportLinkBreaks($linkBreaks, $relinked);
 
         $this->newLine();
-        $this->line(sprintf(
-            'Tổng: %d hồ sơ · còn trong ngân hàng đề: %d · mất liên kết: %d · không còn bộ đề: %d%s',
-            count($documents),
-            count($documents) - count($unlinked),
-            count($linkBreaks),
-            count($orphans),
-            $from ? ' (từ '.$from->format('d/m/Y').')' : ''
-        ));
+        $this->line($this->option('no-author')
+            ? sprintf('Tổng: %d hồ sơ không có người soạn%s%s', count($documents), $from ? ' (từ '.$from->format('d/m/Y').')' : '', $codes !== [] ? ' · lọc '.count($codes).' mã quyết định' : '')
+            : sprintf(
+                'Tổng: %d hồ sơ · còn trong ngân hàng đề: %d · mất liên kết: %d · không còn bộ đề: %d%s%s',
+                count($documents),
+                count($documents) - count($unlinked),
+                count($linkBreaks),
+                count($orphans),
+                $from ? ' (từ '.$from->format('d/m/Y').')' : '',
+                $codes !== [] ? ' · lọc '.count($codes).' mã quyết định' : ''
+            ));
 
         if ($path = $this->option('log')) {
             $this->writeLog($path, $documents, $relinked);
@@ -137,6 +161,8 @@ class AuditSignedEssayDocuments extends Command
                 'e.code as exam_code',
                 'e.academic_year',
                 'e.semester',
+                'e.created_by_display_name',
+                'e.created_by_username',
             ])
             ->when($hasDocSoftDeletes, fn ($builder) => $builder->whereNull('d.deleted_at'))
             ->when($from !== null, fn ($builder) => $builder->where('d.approved_at', '>=', $from))
@@ -159,14 +185,14 @@ class AuditSignedEssayDocuments extends Command
             return [];
         }
 
-        $titles = array_values(array_unique(array_map(fn (object $row) => trim((string) $row->title), $unlinked)));
         $hasExamSoftDeletes = Schema::connection($connection)->hasColumn('essay_exams', 'deleted_at');
 
+        // So khớp theo tiêu đề đã chuẩn hoá ở cả hai phía: lọc SQL bằng
+        // whereIn tiêu đề thô sẽ bỏ sót tên chỉ khác dấu cách và xoá nhầm.
         $found = DB::connection($connection)
             ->table('essay_exams')
             ->select(['id', 'code', 'title', 'academic_year', 'semester'])
             ->when($hasExamSoftDeletes, fn ($builder) => $builder->whereNull('deleted_at'))
-            ->whereIn('title', $titles)
             ->get();
 
         $byTitle = [];
@@ -196,9 +222,26 @@ class AuditSignedEssayDocuments extends Command
                 : 'Mất liên kết — còn bộ đề ID '.(string) $relinked->id;
         }
 
+        if (! $this->hasAuthor($row)) {
+            return 'Thiếu người soạn — dùng --no-author';
+        }
+
         $missing = $this->missingMetadata($row);
 
         return $missing === [] ? 'Còn' : 'Còn, thiếu '.implode(', ', $missing);
+    }
+
+    /**
+     * Có xác định được người soạn không: bộ đề phải còn và có tên hoặc tài khoản người tạo.
+     */
+    private function hasAuthor(object $row): bool
+    {
+        if ($row->exam_id === null) {
+            return false;
+        }
+
+        return trim((string) ($row->created_by_display_name ?? '')) !== ''
+            || trim((string) ($row->created_by_username ?? '')) !== '';
     }
 
     /**
@@ -337,7 +380,10 @@ class AuditSignedEssayDocuments extends Command
     private function resolveConnection(): ?string
     {
         $explicit = $this->option('connection');
-        $candidates = array_values(array_unique(array_filter([$explicit, 'lms', config('database.default')])));
+        // Chỉ định tay thì không tự đoán sang kết nối khác: sai kết nối là dừng, tránh xóa nhầm CSDL.
+        $candidates = $explicit !== null && $explicit !== ''
+            ? [(string) $explicit]
+            : array_values(array_unique(array_filter(['lms', config('database.default')])));
 
         foreach ($candidates as $name) {
             try {
@@ -374,6 +420,23 @@ class AuditSignedEssayDocuments extends Command
 
             return false;
         }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function parseCodes(): array
+    {
+        $raw = trim((string) $this->option('codes'));
+
+        if ($raw === '') {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(fn (string $code) => trim($code), explode(',', $raw)),
+            fn (string $code) => $code !== ''
+        )));
     }
 
     private function value(?string $value): string

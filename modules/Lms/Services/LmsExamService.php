@@ -64,7 +64,7 @@ class LmsExamService
             $pts = (float) ($q->pivot->points ?? $q->points ?? 1);
             $max += $pts;
             $ans = $answers[(string) $q->id] ?? $answers[$q->id] ?? null;
-            if ($q->isCorrect($ans !== null ? (string) $ans : null)) {
+            if ($q->isCorrect($ans)) {
                 $score += $pts;
             }
         }

@@ -239,18 +239,62 @@
     .module-menu-shell .text-slate-500 { color: #334155 !important; font-weight: 700; }
     .module-menu-shell .text-slate-400 { color: #475569 !important; font-weight: 700; }
     .module-menu-shell a[aria-current="page"] { color: #ffffff !important; font-weight: 800; }
+    .sr-module-dropdown > summary { list-style: none; }
+    .sr-module-dropdown > summary::-webkit-details-marker { display: none; }
+    .sr-module-dropdown[open] .sr-module-chevron { transform: rotate(180deg); }
 </style>
 <section class="module-menu-shell mb-7 overflow-hidden rounded-3xl border bg-white">
     <div class="relative overflow-hidden px-6 py-6 text-white sm:px-8" style="background: linear-gradient(115deg, #13234f 0%, #1b326d 56%, #29478f 100%);">
         <div class="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-blue-400/20 blur-3xl"></div><div class="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-blue-400/20 blur-3xl"></div>
         <div class="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div class="flex items-start gap-4"><span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 text-2xl shadow-xl backdrop-blur"><i class="bi {{ $config['icon'] }}"></i></span><div><div class="mb-2 flex flex-wrap items-center gap-2"><span class="rounded-full border border-blue-300/30 bg-blue-400/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[.18em] text-blue-50">Workspace</span><span class="text-xs font-semibold text-blue-100">{{ count($config['groups']) }} nhóm chức năng</span></div><h2 class="text-2xl font-extrabold tracking-tight sm:text-3xl">{{ $config['title'] }}</h2><p class="mt-1 max-w-2xl text-sm font-medium text-blue-50">{{ $config['subtitle'] }}</p></div></div>
-            <div class="grid grid-cols-2 gap-2 sm:flex"><div class="rounded-xl border border-white/15 bg-white/10 px-4 py-2 backdrop-blur"><p class="text-[10px] uppercase tracking-wider text-blue-200">Trạng thái</p><p class="mt-1 flex items-center gap-1.5 text-sm font-bold"><span class="h-2 w-2 rounded-full bg-emerald-400"></span> Đang hoạt động</p></div><div class="rounded-xl border border-white/15 bg-white/10 px-4 py-2 backdrop-blur"><p class="text-[10px] uppercase tracking-wider text-blue-200">Truy cập</p><p class="mt-1 text-sm font-bold">Toàn hệ thống</p></div></div>
+            <div class="grid grid-cols-2 gap-2 sm:flex">
+                @if($module === 'scientific-research' && Route::has('dashboard') && \App\Support\PermissionCheck::can(auth()->user(), 'dashboards.index'))
+                    <a href="{{ route('dashboard') }}" class="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white px-4 py-2 text-sm font-extrabold text-blue-900 shadow-sm transition hover:bg-blue-50 sm:col-span-1">
+                        <i class="bi bi-arrow-left"></i> Về Dashboard
+                    </a>
+                @endif
+                <div class="rounded-xl border border-white/15 bg-white/10 px-4 py-2 backdrop-blur"><p class="text-[10px] uppercase tracking-wider text-blue-200">Trạng thái</p><p class="mt-1 flex items-center gap-1.5 text-sm font-bold"><span class="h-2 w-2 rounded-full bg-emerald-400"></span> Đang hoạt động</p></div><div class="rounded-xl border border-white/15 bg-white/10 px-4 py-2 backdrop-blur"><p class="text-[10px] uppercase tracking-wider text-blue-200">Truy cập</p><p class="mt-1 text-sm font-bold">Toàn hệ thống</p></div></div>
         </div>
     </div>
+    @if($module === 'scientific-research')
+        @php
+            $currentMenuItem = collect($config['groups'])
+                ->flatMap(fn (array $group) => $group['items'])
+                ->first(fn (array $item) => request()->routeIs($item['route']));
+        @endphp
+        <details class="sr-module-dropdown mx-5 my-4 rounded-2xl border border-blue-100 bg-white shadow-sm">
+            <summary class="flex cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm font-bold text-slate-800 transition hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-5">
+                <span class="flex min-w-0 items-center gap-3">
+                    <i class="bi bi-list text-lg text-blue-700" aria-hidden="true"></i>
+                    <span class="truncate">Chọn chức năng <span class="font-medium text-slate-500">· {{ $currentMenuItem['label'] ?? 'Nghiên cứu khoa học' }}</span></span>
+                </span>
+                <i class="sr-module-chevron bi bi-chevron-down shrink-0 text-blue-700 transition-transform" aria-hidden="true"></i>
+            </summary>
+            <nav aria-label="Chức năng nghiên cứu khoa học" class="grid max-h-[65vh] gap-4 overflow-y-auto border-t border-slate-100 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3">
+                @foreach($config['groups'] as $group)
+                    <div>
+                        <p class="mb-2 px-2 text-xs font-extrabold uppercase tracking-wide text-slate-500">{{ $group['label'] }}</p>
+                        <div class="space-y-1">
+                            @foreach($group['items'] as $item)
+                                @if(Route::has($item['route']))
+                                    @php($active = request()->routeIs($item['route']))
+                                    <a href="{{ route($item['route']) }}" @if($active) aria-current="page" @endif class="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition {{ $active ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-700 hover:bg-blue-50 hover:text-blue-700' }}">
+                                        <i class="bi {{ $item['icon'] }} w-4 shrink-0" aria-hidden="true"></i>
+                                        <span>{{ $item['label'] }}</span>
+                                    </a>
+                                @endif
+                            @endforeach
+                        </div>
+                    </div>
+                @endforeach
+            </nav>
+        </details>
+    @else
     <div class="grid gap-5 p-5 md:grid-cols-2 xl:grid-cols-4">
         @foreach($config['groups'] as $group)
             <div class="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm"><p class="mb-2 px-2 text-[10px] font-extrabold uppercase tracking-[.16em] text-slate-400">{{ $group['label'] }}</p><div class="space-y-1">@foreach($group['items'] as $item) @if(Route::has($item['route'])) @php($active = request()->routeIs($item['route']) || ($item['route'] === 'essay-exams.index' && request()->routeIs('essay-exams.show'))) <a href="{{ route($item['route']) }}" aria-current="{{ $active ? 'page' : 'false' }}" class="group flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm transition {{ $active ? 'bg-blue-600 font-bold text-white shadow-md shadow-blue-100' : 'text-slate-600 hover:bg-blue-50 hover:text-blue-700' }}"><span class="flex items-center gap-2.5"><i class="bi {{ $item['icon'] }} w-4"></i><span>{{ $item['label'] }}</span></span><i class="bi bi-arrow-up-right text-xs opacity-0 transition group-hover:opacity-100 {{ $active ? 'opacity-100' : '' }}"></i></a> @endif @endforeach</div></div>
         @endforeach
     </div>
+    @endif
 </section>

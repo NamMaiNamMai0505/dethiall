@@ -23,7 +23,7 @@
         .questions { margin-top: 2px; }
         .question { margin: 0 0 9px; page-break-inside: avoid; }
         .question-title { font-weight: 700; }
-        .content { display: inline; }
+        .content { display: inline; white-space: pre-line; }
         .points { margin-left: 3px; }
         .answer-label { margin: 4px 0 2px; font-weight: 700; }
         .answer { margin: 0 0 7px 0; white-space: pre-line; }
@@ -75,7 +75,7 @@
         };
         $drawTypeLabel = $draw->draw_type === 'ODD' ? 'Lẻ' : 'Chẵn';
         $examCode = $draw->exam->paperCode((int) $draw->paper_number);
-        $totalPoints = $questions->sum(fn ($question) => $draw->question_points && $question->question_type === 'multiple_choice'
+        $totalPoints = $questions->sum(fn ($question) => $draw->question_points && $question->isObjective()
             ? (float) $draw->question_points : (float) $question->points);
     @endphp
     <div class="no-print actions"><button onclick="window.print()">In trang này</button><a href="{{ route('essay-exams.draw') }}">Quay lại Rút đề</a></div>
@@ -99,8 +99,8 @@
         </div>
     </section>
     @if($withAnswers && $isIntegrated)
-        @php($mcqQuestions = $questions->where('question_type', 'multiple_choice')->values())
-        @php($essayQuestions = $questions->where('question_type', '!=', 'multiple_choice')->values())
+        @php($mcqQuestions = $questions->filter(fn ($q) => $q->isObjective())->values())
+        @php($essayQuestions = $questions->reject(fn ($q) => $q->isObjective())->values())
         <main class="questions">
             <div class="section-title">Phần I. Đáp án trắc nghiệm</div>
             <table class="answer-key-table">
@@ -138,7 +138,7 @@
         @foreach($questions as $q)
             @if($q->question_type !== $lastType)
                 @if($isIntegrated || $hasMultipleSections)
-                <div class="section-title">{{ $q->question_type === 'multiple_choice' ? 'Phần 1: Trắc nghiệm' : 'Phần 2: Tự luận' }}</div>
+                <div class="section-title">{{ $q->typeLabel() }}</div>
                 @endif
                 @php($lastType = $q->question_type)
                 @php($sectionQuestionNumber = 0)
@@ -148,12 +148,14 @@
                 <span class="question-title">Câu {{ $sectionQuestionNumber }}:</span>
                 <span class="content">{{ $q->content }}</span>
                 <span class="points">[{{ $formatPoint($draw->question_points ?: $q->points) }} điểm]</span>
-                @if($q->question_type === 'multiple_choice' && is_array($q->options))
+                @if(is_array($q->options) && count($q->options))
                     <div class="options">@foreach($q->options as $key=>$option)<span><strong>{{ is_numeric($key) && (int) $key >= 0 && (int) $key <= 3 ? chr(65 + (int) $key) : strtoupper($key) }}.</strong> {{ $option }}</span>@endforeach</div>
+                @elseif($q->question_type === 'true_false')
+                    <div class="options"><span><strong>A.</strong> Đúng</span><span><strong>B.</strong> Sai</span></div>
                 @endif
                 @if($withAnswers)
                     <div class="answer-label">Đáp án/Barem:</div>
-                    <div class="answer">{{ $q->question_type === 'multiple_choice' && is_numeric($q->answer) ? '- '.chr(65 + (int) $q->answer).' ['.$formatPoint($draw->question_points ?: $q->points).' điểm]' : ($q->answer ? $formatAnswerLines($q->answer, $draw->question_points ?: $q->points) : 'Chưa cập nhật') }}</div>
+                    <div class="answer">{{ $q->isObjective() && is_numeric($q->answer) ? '- '.chr(65 + (int) $q->answer).' ['.$formatPoint($draw->question_points ?: $q->points).' điểm]' : ($q->answer ? $formatAnswerLines($q->answer, $draw->question_points ?: $q->points) : 'Chưa cập nhật') }}</div>
                 @endif
             </div>
         @endforeach

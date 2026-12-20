@@ -5,6 +5,11 @@
         transform-origin: top right;
     }
 
+    #notification-panel.ui-dropdown:has(.notification-item.is-research) {
+        width: 30rem;
+        max-width: calc(100vw - 2rem);
+    }
+
     #notification-panel .notification-list {
         max-height: 18rem;
         overflow-y: auto;
@@ -16,6 +21,23 @@
 
     #notification-panel .notification-item.is-unread {
         background-color: #eff6ff;
+    }
+
+    #notification-panel .notification-item.is-research {
+        border-left: 4px solid #1d4ed8;
+        padding: 1rem;
+    }
+
+    #notification-panel .notification-item.is-research .notification-title {
+        font-size: 1rem;
+        font-weight: 800;
+        line-height: 1.4;
+    }
+
+    #notification-panel .notification-item.is-research .notification-message {
+        font-size: 0.875rem;
+        line-height: 1.6;
+        color: #1e293b;
     }
 
     #notification-badge:empty,
@@ -109,14 +131,15 @@
 
         container.innerHTML = items.map((item) => {
             const unread = !item.read_at;
+            const isResearch = item.module === 'scientific-research';
             const url = resolveNavUrl(item.url) || '';
             return `
                 <button type="button"
-                        class="notification-item w-full text-left px-4 py-3 border-b border-gray-100 ${unread ? 'is-unread' : ''}"
+                        class="notification-item w-full text-left px-4 py-3 border-b border-gray-100 ${unread ? 'is-unread' : ''} ${isResearch ? 'is-research' : ''}"
                         data-notification-id="${item.id}"
                         data-notification-url="${escapeHtml(url)}">
-                    <p class="text-sm font-medium text-gray-900 leading-snug">${escapeHtml(item.title)}</p>
-                    <p class="text-xs text-gray-600 mt-1 leading-relaxed whitespace-pre-line">${escapeHtml(item.message)}</p>
+                    <p class="notification-title text-sm font-medium text-gray-900 leading-snug">${escapeHtml(item.title)}</p>
+                    <p class="notification-message text-xs text-gray-600 mt-1 leading-relaxed whitespace-pre-line">${escapeHtml(item.message)}</p>
                     <p class="text-[11px] text-gray-400 mt-1">${escapeHtml(item.time_ago || '')}</p>
                 </button>
             `;

@@ -168,7 +168,7 @@ class ExamController extends Controller
 
         // Shuffle options display (not mutating correct keys)
         $ordered = $ordered->map(function (LmsQuestion $q) use ($exam) {
-            if ($exam->shuffle_options && is_array($q->options) && $q->type === 'mcq') {
+            if ($exam->shuffle_options && is_array($q->options) && in_array($q->type, ['mcq', 'mcq_multi', 'fill_select', 'drag_drop'], true)) {
                 $opts = $q->options;
                 $keys = array_keys($opts);
                 shuffle($keys);
@@ -256,17 +256,13 @@ class ExamController extends Controller
                 ->values()
                 ->map(function (LmsQuestion $q) use ($answers, $pointsByQuestion) {
                     $given = $answers[(string) $q->id] ?? $answers[$q->id] ?? null;
-                    $optionsMap = is_array($q->options) ? $q->options : [];
-
                     return [
                         'question' => $q,
                         'points' => (float) ($pointsByQuestion[$q->id] ?? $q->points ?? 1),
                         'given' => $given,
-                        'given_label' => $given !== null && $given !== ''
-                            ? ($optionsMap[$given] ?? $given)
-                            : null,
-                        'correct_label' => $optionsMap[$q->correct_answer] ?? $q->correct_answer,
-                        'is_correct' => $q->isCorrect($given !== null ? (string) $given : null),
+                        'given_label' => $q->givenAnswerLabel($given) ?: null,
+                        'correct_label' => $q->correctAnswerLabel(),
+                        'is_correct' => $q->isCorrect($given),
                     ];
                 });
         }

@@ -8,4 +8,23 @@ class EssayExamDraw extends Model
     protected $casts = ['question_ids'=>'array','question_points'=>'decimal:2','drawn_at'=>'datetime','printed_at'=>'datetime','exam_date'=>'date'];
     public function exam() { return $this->belongsTo(EssayExam::class, 'essay_exam_id'); }
     public function drawnBy() { return $this->belongsTo(\App\Models\User::class, 'drawn_by_user_id'); }
+
+    /**
+     * Người rút đề thấy mã thật của phiếu mình rút; người khác thấy mã đã che
+     * (chỉ che khi bộ đề đã duyệt, giống quy tắc của EssayExam::listedPaperIdentifier()).
+     */
+    public function paperIdentifierFor(?int $viewerId): string
+    {
+        $exam = $this->exam;
+
+        if (! $exam) {
+            return '—';
+        }
+
+        if ($viewerId !== null && (int) $this->drawn_by_user_id === (int) $viewerId) {
+            return $exam->paperCode((int) $this->paper_number);
+        }
+
+        return $exam->listedPaperIdentifier((int) $this->paper_number);
+    }
 }

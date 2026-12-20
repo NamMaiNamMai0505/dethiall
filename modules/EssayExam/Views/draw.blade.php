@@ -5,7 +5,7 @@
 @include('partials.module-menu', ['module' => 'exam'])
 <style>
     /* The history table gains four columns via JavaScript; keep all 11 columns aligned. */
-    table.min-w-\[980px\].table-fixed { table-layout: fixed !important; min-width: 1450px; }
+    table.min-w-\[980px\].table-fixed { table-layout: fixed !important; min-width: 1550px; }
     table.min-w-\[980px\].table-fixed th { white-space: nowrap; }
     table.min-w-\[980px\].table-fixed td a { white-space: nowrap; }
     table.min-w-\[980px\].table-fixed th, table.min-w-\[980px\].table-fixed td { vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
@@ -53,17 +53,29 @@
     const subjectLabel = form.querySelector('#su')?.closest('div')?.querySelector('label');
     if (classLabel?.firstChild) classLabel.firstChild.textContent = 'Lớp thi';
     if (subjectLabel?.firstChild) subjectLabel.firstChild.textContent = 'Môn thi';
-    const planInput = document.createElement('input');
-    planInput.type = 'hidden'; planInput.name = 'plan_id'; form.appendChild(planInput);
+    const planWrap = document.createElement('div');
+    planWrap.innerHTML = '<label>Kế hoạch thi</label><select name="plan_id" required data-tom-select="off" class="w-full border rounded px-3 py-2"></select>';
+    subjectLabel?.closest('div')?.insertAdjacentElement('afterend', planWrap);
+    const planSelect = planWrap.querySelector('select');
     const dateInput = form.querySelector('[name="exam_date"]');
     const timeInput = form.querySelector('[name="exam_time"]');
     dateInput.readOnly = true; timeInput.readOnly = true;
     const submit = form.querySelector('button:not([type]), button[type="submit"]');
+    let selectedCourse = '';
     const refreshPlan = () => {
         const classId = form.querySelector('[name="class_id"]')?.value;
         const subjectId = form.querySelector('[name="subject_id"]')?.value;
-        const plan = plans.find(item => String(item.class_id) === String(classId) && String(item.subject_id) === String(subjectId));
-        planInput.value = plan?.id || '';
+        const courseKey = `${classId}|${subjectId}`;
+        if (courseKey !== selectedCourse) {
+            selectedCourse = courseKey;
+            const matchingPlans = plans.filter(item => classId && subjectId && String(item.class_id) === String(classId) && String(item.subject_id) === String(subjectId));
+            planSelect.replaceChildren(new Option(matchingPlans.length ? 'Chọn kế hoạch thi' : 'Chưa có kế hoạch thi phù hợp', ''), ...matchingPlans.map(item => {
+                const [year, month, day] = (item.date || '').split('-');
+                return new Option(`${item.name || 'Kế hoạch thi'} — ${day}/${month}/${year}${item.time ? ' · ' + item.time : ''}`, item.id);
+            }));
+            if (matchingPlans.length) planSelect.value = String(matchingPlans[0].id);
+        }
+        const plan = plans.find(item => String(item.id) === planSelect.value);
         if (typeof window.setDateInputValue === 'function') {
             window.setDateInputValue(dateInput, plan?.date || '', false);
         } else {
@@ -76,7 +88,61 @@
     refreshPlan();
 })();
 </script>
-<div class="bg-white border rounded-xl overflow-hidden mt-6"><div class="p-4 font-semibold">Lịch sử bốc đề</div><div class="overflow-x-auto"><table class="w-full min-w-[980px] table-fixed text-sm"><colgroup><col class="w-[19%]"><col class="w-[13%]"><col class="w-[18%]"><col class="w-[16%]"><col class="w-[17%]"><col class="w-[17%]"></colgroup><thead class="bg-slate-100"><tr><th class="p-3 text-left whitespace-nowrap">Mã bốc</th><th class="p-3 text-left whitespace-nowrap">Mã bộ đề</th><th class="p-3 text-left">Lớp thi</th><th class="p-3 text-left whitespace-nowrap">Ngày bốc</th><th class="p-3 text-center whitespace-nowrap">In đề</th><th class="p-3 text-center whitespace-nowrap">In đáp án</th></tr></thead><tbody class="divide-y">@forelse($draws as $draw)<tr><td class="p-3 font-mono whitespace-nowrap">{{ $draw->draw_code }}</td><td class="p-3 whitespace-nowrap">{{ $draw->exam->code }}</td><td class="p-3 truncate" title="{{ $draw->class_name }}">{{ $draw->class_name }}</td><td class="p-3 whitespace-nowrap">{{ $draw->drawn_at?->format('d/m/Y H:i') }}</td><td class="p-3 text-center"><a target="_blank" class="inline-flex px-3 py-1 rounded bg-slate-800 text-white" href="{{ route('essay-exams.draw.print',$draw) }}?auto=1">In đề</a></td><td class="p-3 text-center"><a target="_blank" class="inline-flex px-3 py-1 rounded bg-blue-600 text-white" href="{{ route('essay-exams.draw.print',$draw) }}?answers=1&amp;auto=1">In đáp án</a></td></tr>@empty<tr><td colspan="6" class="p-8 text-center">Chưa có lịch sử bốc đề.</td></tr>@endforelse</tbody></table></div></div>
+<form id="draw-filters" method="GET" action="{{ route('essay-exams.draw') }}#draw-filters" data-turbo="false" class="bg-white border rounded-xl p-4 mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <label class="text-sm font-semibold">Mã đề / mã bốc / QR<input name="code" value="{{ request('code', request('draw_code')) }}" class="mt-1 w-full border rounded-lg px-3 py-2" placeholder="Nhập mã cần tìm"></label>
+    <x-form.date-input name="drawn_date" label="Ngày bốc" :value="request('drawn_date')" />
+    <label class="text-sm font-semibold">Lớp<select name="class_name" data-native-select="1" class="mt-1 w-full border rounded-lg px-3 py-2"><option value="">Tất cả lớp</option>@foreach($historyClasses as $className)<option value="{{ $className }}" @selected(request('class_name') === $className)>{{ $className }}</option>@endforeach</select></label>
+    <label class="text-sm font-semibold">Loại phiếu<select name="draw_type" data-native-select="1" class="mt-1 w-full border rounded-lg px-3 py-2"><option value="">Chẵn và lẻ</option><option value="EVEN" @selected(request('draw_type') === 'EVEN')>Chẵn</option><option value="ODD" @selected(request('draw_type') === 'ODD')>Lẻ</option></select></label>
+    <label class="text-sm font-semibold">Dạng đề<select name="exam_type" data-native-select="1" class="mt-1 w-full border rounded-lg px-3 py-2"><option value="">Tất cả dạng đề</option><option value="Tự luận" @selected(request('exam_type') === 'Tự luận')>Tự luận</option><option value="Tích hợp" @selected(request('exam_type') === 'Tích hợp')>Tích hợp</option><option value="Trắc nghiệm" @selected(request('exam_type') === 'Trắc nghiệm')>Trắc nghiệm</option></select></label>
+    <label class="text-sm font-semibold">Môn<select name="subject_id" data-native-select="1" class="mt-1 w-full border rounded-lg px-3 py-2"><option value="">Tất cả môn</option>@foreach($historySubjects as $historySubject)<option value="{{ $historySubject->id }}" @selected((string) request('subject_id') === (string) $historySubject->id)>{{ $historySubject->code }} — {{ $historySubject->name }}</option>@endforeach</select></label>
+    <div class="flex gap-2 md:col-span-2 xl:col-span-3"><a href="{{ route('essay-exams.draw') }}#draw-filters" class="px-5 py-2 rounded-lg border text-slate-700">Xóa lọc</a></div>
+</form>
+<script>
+(() => {
+    const form = document.getElementById('draw-filters');
+    const code = form?.querySelector('[name="code"]');
+    if (!form || !code) return;
+    let searchTimer;
+    let navigating = false;
+    const applyFilters = () => {
+        if (navigating) return;
+        navigating = true;
+        clearTimeout(searchTimer);
+        const url = new URL(form.action, window.location.href);
+        url.search = '';
+        new FormData(form).forEach((value, key) => {
+            if (String(value).trim() !== '') url.searchParams.append(key, value);
+        });
+        window.location.assign(url.href);
+    };
+    form.querySelectorAll('select[name], [name="drawn_date"]').forEach(field => {
+        field.addEventListener('change', () => {
+            if (field.name === 'class_name') {
+                const subject = form.querySelector('[name="subject_id"]');
+                subject.tomselect?.clear(true);
+                subject.value = '';
+            }
+            applyFilters();
+        });
+    });
+    const bindDatePicker = () => {
+        window.initDateInputs?.(form);
+        const date = form.querySelector('[name="drawn_date"]');
+        if (!date?._flatpickr || date.dataset.drawFilterPickerBound) return;
+        date.dataset.drawFilterPickerBound = '1';
+        date._flatpickr.config.onChange.push(applyFilters);
+    };
+    setTimeout(bindDatePicker, 0);
+    document.addEventListener('DOMContentLoaded', () => setTimeout(bindDatePicker, 0), { once: true });
+    document.addEventListener('turbo:load', () => setTimeout(bindDatePicker, 0));
+    code.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(applyFilters, 500);
+    });
+})();
+</script>
+<div id="draw-history" class="bg-white border rounded-xl overflow-hidden mt-4"><div class="p-4 font-semibold">Lịch sử bốc đề</div><div class="overflow-x-auto"><table class="w-full min-w-[980px] table-fixed text-sm"><colgroup><col class="w-[19%]"><col class="w-[13%]"><col class="w-[18%]"><col class="w-[16%]"><col class="w-[17%]"><col class="w-[17%]"></colgroup><thead class="bg-slate-100"><tr><th class="p-3 text-left whitespace-nowrap">Mã bốc</th><th class="p-3 text-left whitespace-nowrap">Mã bộ đề</th><th class="p-3 text-left">Lớp thi</th><th class="p-3 text-left whitespace-nowrap">Ngày bốc</th><th class="p-3 text-center whitespace-nowrap">In đề</th><th class="p-3 text-center whitespace-nowrap">In đáp án</th></tr></thead><tbody class="divide-y">@forelse($draws as $draw)<tr><td class="p-3 font-mono whitespace-nowrap">{{ $draw->draw_code }}</td><td class="p-3 whitespace-nowrap">{{ $draw->exam->code }}</td><td class="p-3 truncate" title="{{ $draw->class_name }}">{{ $draw->class_name }}</td><td class="p-3 whitespace-nowrap">{{ $draw->drawn_at?->format('d/m/Y H:i') }}</td><td class="p-3 text-center"><a target="_blank" class="inline-flex px-3 py-1 rounded bg-slate-800 text-white" href="{{ route('essay-exams.draw.print',$draw) }}?auto=1">In đề</a></td><td class="p-3 text-center"><a target="_blank" class="inline-flex px-3 py-1 rounded bg-blue-600 text-white" href="{{ route('essay-exams.draw.print',$draw) }}?answers=1&amp;auto=1">In đáp án</a></td></tr>@empty<tr><td colspan="6" class="p-8 text-center">Chưa có lịch sử bốc đề.</td></tr>@endforelse</tbody></table></div></div>
+@if($draws->hasPages())<div class="mt-3">{{ $draws->links() }}</div>@endif
 <script>
 (() => {
     const sp = document.getElementById('sp');
@@ -121,20 +187,27 @@ const classSelect = document.getElementById('cl');
 if (subjectSelect) {
     const info = document.createElement('p'); info.className = 'text-xs text-blue-700 mt-1'; subjectSelect.parentElement.appendChild(info);
     const updateDrawInfo = function () {
-        const drawType = document.querySelector('select[name="draw_type"]');
+        const form = subjectSelect.closest('form');
+        const drawType = form.querySelector('select[name="draw_type"]');
         if (!drawType) return;
         const count = paperCounts[subjectSelect.value] || 0;
         info.textContent = 'Ngân hàng môn này hiện có ' + count + ' đề đã duyệt.';
         const className = (classSelect?.selectedOptions[0]?.textContent || '').split(' (')[0].trim();
-        const examType = document.querySelector('select[name="exam_type"]')?.value || 'Tự luận';
-        const state = drawState[className + '|' + subjectSelect.value + '|' + examType] || {};
+        const examType = form.querySelector('select[name="exam_type"]')?.value || 'Tự luận';
+        const examDate = form.querySelector('[name="exam_date"]')?.value || '';
+        const state = drawState[className + '|' + subjectSelect.value + '|' + examType + '|' + examDate] || {};
         [...drawType.options].forEach(function (option) { option.disabled = !!state[option.value]; });
         if (state[drawType.value]) { const next = [...drawType.options].find(function (option) { return !option.disabled; }); if (next) drawType.value = next.value; }
+        const submit = form.querySelector('button:not([type]), button[type="submit"]');
+        if (submit) submit.disabled = !form.querySelector('[name="plan_id"]')?.value || (!!state.EVEN && !!state.ODD);
         let box = document.getElementById('draw-state-box');
         if (!box) { box = document.createElement('div'); box.id = 'draw-state-box'; box.className = 'md:col-span-2 grid md:grid-cols-2 gap-2'; subjectSelect.closest('form').insertBefore(box, subjectSelect.closest('form').querySelector('button')); }
         box.innerHTML = '<div class="border rounded-lg px-3 py-2 text-sm">Đề chẵn: <b>' + (state.EVEN ? 'Đã rút' : 'Chưa rút') + '</b></div><div class="border rounded-lg px-3 py-2 text-sm">Đề lẻ: <b>' + (state.ODD ? 'Đã rút' : 'Chưa rút') + '</b></div>';
     };
-    subjectSelect.addEventListener('change', updateDrawInfo); classSelect.addEventListener('change', updateDrawInfo); document.addEventListener('change', function (event) { if (event.target?.name === 'exam_type') updateDrawInfo(); }); setTimeout(updateDrawInfo, 0);
+    subjectSelect.closest('form').addEventListener('change', function (event) {
+        if (['class_id', 'subject_id', 'plan_id', 'exam_type'].includes(event.target?.name)) updateDrawInfo();
+    });
+    setTimeout(updateDrawInfo, 0);
 }
 </script>
 <script>
@@ -210,7 +283,7 @@ if (drawForm && drawType && !drawForm.querySelector('[name="exam_type"]')) {
      refreshSources();
     const countWrap = document.createElement('div');
     countWrap.id = 'multiple-choice-count-wrap';
-    countWrap.innerHTML = '<label>Tổng số câu trắc nghiệm cần rút</label><input id="question-count" type="number" name="question_count" min="1" max="200" class="w-full border rounded px-3 py-2" placeholder="Ví dụ: 40"><label class="block mt-2">Điểm mỗi câu</label><input id="question-points" type="number" name="question_points" min="0.01" max="100" step="0.25" value="0.25" class="w-full border rounded px-3 py-2"><p id="question-total-points" class="text-xs font-semibold text-blue-700 mt-1">Tổng điểm: 0</p><p class="text-xs text-slate-500 mt-1">Hệ thống sẽ rút ngẫu nhiên, không trùng câu, trong toàn bộ ngân hàng.</p>';
+    countWrap.innerHTML = '<label>Tổng số câu trắc nghiệm cần rút</label><input id="question-count" type="number" name="question_count" min="1" class="w-full border rounded px-3 py-2" placeholder="Ví dụ: 40"><label class="block mt-2">Điểm mỗi câu</label><input id="question-points" type="number" name="question_points" min="0.01" max="100" step="0.25" value="0.25" class="w-full border rounded px-3 py-2"><p id="question-total-points" class="text-xs font-semibold text-blue-700 mt-1">Tổng điểm: 0</p><p class="text-xs text-slate-500 mt-1">Hệ thống sẽ rút ngẫu nhiên, không trùng câu, trong toàn bộ ngân hàng.</p>';
     examTypeWrap.insertAdjacentElement('afterend', countWrap);
     const updateQuestionCount = function () { countWrap.style.display = examTypeSelect.value === 'Trắc nghiệm' ? '' : 'none'; const inputs = countWrap.querySelectorAll('input'); inputs.forEach(input => input.required = examTypeSelect.value === 'Trắc nghiệm'); if (examTypeSelect.value !== 'Trắc nghiệm') inputs.forEach(input => input.value = ''); updateQuestionTotal(); };
     const updateQuestionTotal = function () { const count = Number(document.getElementById('question-count')?.value || 0); const points = Number(document.getElementById('question-points')?.value || 0); const total = document.getElementById('question-total-points'); if (total) total.textContent = 'Tổng điểm: ' + (count * points).toFixed(2).replace(/\.00$/, ''); };
@@ -218,7 +291,7 @@ if (drawForm && drawType && !drawForm.querySelector('[name="exam_type"]')) {
     examTypeSelect.addEventListener('change', updateQuestionCount); updateQuestionCount();
 }
 if (drawType) {
-    drawType.parentElement.insertAdjacentHTML('beforeend', '<p class="text-xs text-slate-500 mt-1">Chọn Chẵn hoặc Lẻ; mỗi loại chỉ được rút một lần trong 3 ngày.</p>');
+    drawType.parentElement.insertAdjacentHTML('beforeend', '<p class="text-xs text-slate-500 mt-1">Mỗi ngày thi được rút một đề chẵn và một đề lẻ cho cùng lớp, môn và dạng đề.</p>');
 }
 </script>
 <script>
@@ -226,7 +299,7 @@ const drawParams = new URLSearchParams(window.location.search);
 const savedSp = drawParams.get('specialization_id');
 const savedCl = drawParams.get('class_id');
 const savedSu = drawParams.get('subject_id');
-if (savedSp) {
+if (savedSp && (drawParams.has('print_draw') || drawParams.has('next_type') || drawParams.has('print_minutes'))) {
     const spSelect = document.getElementById('sp');
     const clSelect = document.getElementById('cl');
     const suSelect = document.getElementById('su');
@@ -238,37 +311,45 @@ if (savedSp) {
 const printDrawId = drawParams.get('print_draw');
 if (printDrawId) {
     const printUrl = @json(route('essay-exams.draw.print', ['draw' => '__DRAW__'])) .replace('__DRAW__', printDrawId);
-    window.open(printUrl, '_blank');
+    window.openPrintReview(printUrl);
 }
 const nextType = drawParams.get('next_type');
 const nextTypeSelect = document.querySelector('select[name="draw_type"]');
 if (nextType && nextTypeSelect) { nextTypeSelect.value = nextType; nextTypeSelect.dispatchEvent(new Event('change')); }
 if (drawParams.get('print_minutes') === '1') {
     const minutesUrl = @json(route('essay-exams.draw.minutes')) + '?class_name=' + encodeURIComponent(drawParams.get('minutes_class') || '') + '&subject_id=' + encodeURIComponent(savedSu || '');
-    window.open(minutesUrl, '_blank');
+    window.openPrintReview(minutesUrl);
 }
 if (printDrawId || drawParams.get('print_minutes') === '1') window.history.replaceState({}, document.title, window.location.pathname);
 </script>
 <script>
 const historyDrawTypes = @json($draws->pluck('draw_type')->values());
+const historyPaperCodes = @json($draws->map(fn($d) => $d->exam?->paperCode((int) $d->paper_number) ?? '—')->values());
 const historySubjects = @json($draws->map(fn($d) => $d->exam->subject->name ?? '—')->values());
 const historyExamTypes = @json($draws->map(fn($d) => $d->exam->exam_type ?? '—')->values());
 const historyClassNames = @json($draws->pluck('class_name')->values());
 const historySubjectIds = @json($draws->map(fn($d) => $d->exam->subject_id ?? 0)->values());
+const historyExamDates = @json($draws->map(fn($d) => $d->exam_date?->format('Y-m-d') ?? '')->values());
 const minuteKeys = @json($minuteKeys);
-const historyHeading = document.querySelector('.bg-white.border.rounded-xl.overflow-hidden.mt-6 > div.p-4.font-semibold');
+const historyHeading = document.querySelector('#draw-history > div.p-4.font-semibold');
 if (historyHeading) historyHeading.classList.add('border-b', 'bg-slate-50');
-const historyTable = document.querySelector('.bg-white.border.rounded-xl.overflow-hidden.mt-6 table');
+const historyTable = document.querySelector('#draw-history table');
 if (historyTable) {
     historyTable.style.tableLayout = 'fixed';
-    historyTable.style.minWidth = '1450px';
+    historyTable.style.minWidth = '1550px';
     // Thứ tự: mã bốc, mã bộ đề, lớp, ngày, in đề, in đáp án,
     // loại phiếu, dạng đề, môn, biên bản.
-    const fixedWidths = [165, 125, 170, 140, 100, 120, 105, 150, 180, 125];
+    const fixedWidths = [165, 260, 170, 140, 100, 120, 105, 150, 180, 125];
     const colgroup = historyTable.querySelector('colgroup');
     if (colgroup) colgroup.innerHTML = fixedWidths.map(width => '<col style="width:'+width+'px">').join('');
     historyTable.querySelectorAll('th,td').forEach(cell => { cell.style.paddingLeft = '10px'; cell.style.paddingRight = '10px'; cell.style.verticalAlign = 'middle'; });
     const header = historyTable.querySelector('thead tr');
+    if (header?.children[1]) header.children[1].textContent = 'Mã đề';
+    historyTable.querySelectorAll('tbody tr').forEach(function (row, index) {
+        if (row.children.length === 1) return;
+        row.children[1].textContent = historyPaperCodes[index] || '—';
+        row.children[1].title = historyPaperCodes[index] || '';
+    });
     const heading = document.createElement('th');
     heading.className = 'p-3 text-center whitespace-nowrap';
     heading.textContent = 'Loại phiếu';
@@ -286,7 +367,7 @@ if (historyTable) {
     historyTable.querySelectorAll('tbody tr').forEach(function (row, index) { if (row.children.length === 1) return; const cell=document.createElement('td'); cell.className='p-3'; cell.textContent=historySubjects[index] || '—'; row.appendChild(cell); });
     const minutesHead=document.createElement('th'); minutesHead.className='p-3 text-center'; minutesHead.textContent='Biên bản'; header.appendChild(minutesHead);
     const minuteShown = {};
-    historyTable.querySelectorAll('tbody tr').forEach(function (row,index){ if(row.children.length===1)return; const cell=document.createElement('td'); cell.className='p-3 text-center'; const key=historyClassNames[index]+'|'+historySubjectIds[index]; if(minuteKeys.includes(key) && !minuteShown[key]){ const a=document.createElement('a'); a.className='px-3 py-1 rounded bg-emerald-600 text-white'; a.target='_blank'; a.href=@json(route('essay-exams.draw.minutes'))+'?class_name='+encodeURIComponent(historyClassNames[index])+'&subject_id='+historySubjectIds[index]; a.textContent='In biên bản'; cell.appendChild(a); minuteShown[key]=true;} row.appendChild(cell); });
+    historyTable.querySelectorAll('tbody tr').forEach(function (row,index){ if(row.children.length===1)return; const cell=document.createElement('td'); cell.className='p-3 text-center'; const key=historyClassNames[index]+'|'+historySubjectIds[index]+'|'+(historyExamTypes[index]||'Tự luận')+'|'+(historyExamDates[index]||''); if(minuteKeys.includes(key) && !minuteShown[key]){ const a=document.createElement('a'); a.className='px-3 py-1 rounded bg-emerald-600 text-white'; a.target='_blank'; a.href=@json(route('essay-exams.draw.minutes'))+'?class_name='+encodeURIComponent(historyClassNames[index])+'&subject_id='+historySubjectIds[index]+'&exam_date='+encodeURIComponent(historyExamDates[index]||''); a.textContent='In biên bản'; cell.appendChild(a); minuteShown[key]=true;} row.appendChild(cell); });
     let lastGroup = null;
     [...historyTable.querySelectorAll('tbody tr')].forEach(function(row,index){ if(row.children.length===1)return; const group=historyClassNames[index]+'|'+historySubjectIds[index]; if(group!==lastGroup){ const label=document.createElement('tr'); label.className='bg-blue-50'; const cell=document.createElement('td'); cell.colSpan=header.children.length; cell.className='p-3 font-semibold text-blue-900'; cell.textContent='Lớp: '+historyClassNames[index]+' — Môn: '+(historySubjects[index]||'—'); label.appendChild(cell); row.parentNode.insertBefore(label,row); lastGroup=group; } });
 }
@@ -355,7 +436,7 @@ if (historyTable) {
             wrap = document.createElement('div');
             wrap.id = 'essay-total-wrap';
             wrap.className = 'mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3';
-            wrap.innerHTML = '<div class="font-semibold text-amber-900">Cơ cấu tự luận từ ngân hàng Dashboard</div><div class="text-sm text-amber-800 mt-1">Hệ thống sẽ bốc ngẫu nhiên câu hỏi trong tất cả các đề của ngân hàng đã chọn và không lặp câu.</div><label class="block mt-2 text-sm font-semibold">Số câu tự luận đề nghị<input name="essay_question_count" type="number" min="1" max="200" class="mt-1 w-full border rounded px-3 py-2 bg-white" placeholder="Nhập số câu cần rút"></label><div class="mt-3 grid gap-3 md:grid-cols-2"><label class="text-sm font-semibold">Tổng điểm trắc nghiệm<input name="mcq_total_points" type="number" min="0" max="100" step="0.01" value="5" required class="mt-1 w-full border rounded px-3 py-2 bg-white" placeholder="Ví dụ: 5"></label><label class="text-sm font-semibold">Tổng điểm tự luận<input name="essay_total_points" type="number" min="0" max="100" step="0.01" value="5" required class="mt-1 w-full border rounded px-3 py-2 bg-white" placeholder="Ví dụ: 5"></label></div><p class="mt-2 text-xs text-amber-800">Điểm mỗi câu sẽ được tính bằng tổng điểm của phần chia cho số câu thực tế được rút.</p><div id="essay-available-count" class="text-xs text-amber-800 mt-1"></div>';
+            wrap.innerHTML = '<div class="font-semibold text-amber-900">Cơ cấu tự luận từ ngân hàng Dashboard</div><div class="text-sm text-amber-800 mt-1">Hệ thống sẽ bốc ngẫu nhiên câu hỏi trong tất cả các đề của ngân hàng đã chọn và không lặp câu.</div><label class="block mt-2 text-sm font-semibold">Số câu tự luận đề nghị<input name="essay_question_count" type="number" min="1" class="mt-1 w-full border rounded px-3 py-2 bg-white" placeholder="Nhập số câu cần rút"></label><div class="mt-3 grid gap-3 md:grid-cols-2"><label class="text-sm font-semibold">Tổng điểm trắc nghiệm<input name="mcq_total_points" type="number" min="0" max="100" step="0.01" value="5" required class="mt-1 w-full border rounded px-3 py-2 bg-white" placeholder="Ví dụ: 5"></label><label class="text-sm font-semibold">Tổng điểm tự luận<input name="essay_total_points" type="number" min="0" max="100" step="0.01" value="5" required class="mt-1 w-full border rounded px-3 py-2 bg-white" placeholder="Ví dụ: 5"></label></div><p class="mt-2 text-xs text-amber-800">Điểm mỗi câu sẽ được tính bằng tổng điểm của phần chia cho số câu thực tế được rút.</p><div id="essay-available-count" class="text-xs text-amber-800 mt-1"></div>';
             box.appendChild(wrap);
         }
         const bank = form.querySelector('[name="essay_pool_id"]')?.selectedOptions[0];

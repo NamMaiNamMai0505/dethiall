@@ -1,6 +1,6 @@
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/vn.js"></script>
+<link rel="stylesheet" href="{{ asset('assets/flatpickr/flatpickr.min.css') }}">
+<script src="{{ asset('assets/flatpickr/flatpickr.min.js') }}"></script>
+<script src="{{ asset('assets/flatpickr/l10n/vn.js') }}"></script>
 <style>
     .date-input-field {
         width: 100%;
@@ -60,6 +60,7 @@
     }
 
     input[type="date"].date-input,
+    input[type="datetime-local"].date-input,
     input[type="text"].date-input,
     .date-input-control input[type="date"],
     .date-input-control input.flatpickr-input,
@@ -342,15 +343,25 @@
         if (!input || input._flatpickr) return;
         if (typeof flatpickr === 'undefined') return;
 
+        const originalType = input.dataset.dateInputOriginalType || input.type;
+        const isDateTime = originalType === 'datetime-local';
+        if (originalType === 'date' || originalType === 'datetime-local') {
+            input.dataset.dateInputOriginalType = originalType;
+            input.type = 'text';
+            input.setAttribute('inputmode', 'numeric');
+        }
+
         const control = ensureDateControlWrap(input) || input.closest('.date-input-control');
         const field = input.closest('.date-input-field');
         const floatingCalendar = input.hasAttribute('data-floating-calendar');
 
         const fp = flatpickr(input, {
             locale: (flatpickr.l10ns && flatpickr.l10ns.vn) ? flatpickr.l10ns.vn : 'vn',
-            dateFormat: 'Y-m-d',
+            enableTime: isDateTime,
+            time_24hr: true,
+            dateFormat: isDateTime ? 'Y-m-d\\TH:i' : 'Y-m-d',
             altInput: true,
-            altFormat: 'd/m/Y',
+            altFormat: isDateTime ? 'd/m/Y H:i' : 'd/m/Y',
             yearSelectorType: 'dropdown',
             allowInput: true,
             disableMobile: true,
@@ -384,8 +395,8 @@
 
                 if (instance.altInput) {
                     instance.altInput.classList.add('date-input', 'date-input--ready');
-                    instance.altInput.placeholder = 'dd/mm/yyyy';
-                    instance.altInput.setAttribute('aria-label', 'Ngày tháng năm');
+                    instance.altInput.placeholder = isDateTime ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy';
+                    instance.altInput.setAttribute('aria-label', isDateTime ? 'Ngày tháng năm và giờ' : 'Ngày tháng năm');
                     instance.altInput.style.display = 'block';
                     instance.altInput.style.width = '100%';
                     // Đưa altInput vào control (cạnh icon)
@@ -450,14 +461,14 @@
                 else input.value = '';
                 return;
             }
-            if (fp) fp.setDate(ymd, fireChange !== false, 'Y-m-d');
+            if (fp) fp.setDate(ymd, fireChange !== false, isDateTime ? 'Y-m-d\\TH:i' : 'Y-m-d');
             else input.value = ymd;
         };
     }
 
     window.initDateInputs = function (root) {
         const scope = root || document;
-        scope.querySelectorAll('input[type="date"]:not([data-native-date])').forEach(function (input) {
+        scope.querySelectorAll('input[type="date"]:not([data-native-date]), input[type="datetime-local"]:not([data-native-date]), input[data-date-input-original-type]:not([data-native-date])').forEach(function (input) {
             wrapDateInput(input);
             initFlatpickrOn(input);
         });
@@ -489,7 +500,7 @@
         document.addEventListener('turbo:load', bootDateInputs);
         document.addEventListener('DOMContentLoaded', bootDateInputs);
         document.addEventListener('turbo:before-cache', function () {
-            document.querySelectorAll('input[type="date"]').forEach(function (input) {
+            document.querySelectorAll('input[type="date"], input[type="datetime-local"], input[data-date-input-original-type]').forEach(function (input) {
                 if (input._flatpickr) {
                     try { input._flatpickr.destroy(); } catch (e) { /* ignore */ }
                     delete input._flatpickr;

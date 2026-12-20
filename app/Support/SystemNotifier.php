@@ -421,10 +421,11 @@ class SystemNotifier
         string $type = self::TYPE_SYSTEM_CHANGE,
         ?array $meta = null,
         bool $sendEmail = true,
+        bool $includeActor = false,
     ): void {
         $ids = collect($userIds)
             ->map(fn ($id) => (int) $id)
-            ->filter(fn (int $id) => $id > 0 && $id !== (int) $actor->id)
+            ->filter(fn (int $id) => $id > 0 && ($includeActor || $id !== (int) $actor->id))
             ->unique()
             ->values();
 
