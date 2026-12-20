@@ -203,6 +203,7 @@
                                     @foreach($registration->extensionRequests as $extension)
                                         @php
                                             $canReviewExtension = \App\Support\PermissionCheck::can(auth()->user(), 'scientific-research.registrations.agency-approve') || \App\Support\PermissionCheck::can(auth()->user(), 'scientific-research.registrations.status');
+                                            $canEditExtension = $canReviewExtension || ($extension->status === 'PENDING' && ((int) $registration->user_id === (int) auth()->id() || \App\Support\PermissionCheck::userCan('scientific-research.registrations.edit')));
                                             $extensionFormId = 'extension-update-'.$extension->id;
                                         @endphp
                                         <tr data-extension-row data-status="{{ $extension->status }}" data-search="{{ \Illuminate\Support\Str::lower(($extension->request_note ?: '').' '.($extension->review_note ?: '').' '.($extension->requester?->name ?: '').' '.($extension->reviewer?->name ?: '')) }}" class="align-top hover:bg-slate-50/80">
@@ -213,10 +214,10 @@
                                                     @csrf
                                                     @method('PATCH')
                                                 </form>
-                                                <input form="{{ $extensionFormId }}" name="requested_until" type="date" required value="{{ old('requested_until', $extension->requested_until?->format('Y-m-d')) }}" class="w-full min-w-[145px] rounded-lg border px-3 py-2">
+                                                <input form="{{ $extensionFormId }}" name="requested_until" type="date" required value="{{ old('requested_until', $extension->requested_until?->format('Y-m-d')) }}" @readonly(! $canEditExtension) class="w-full min-w-[145px] rounded-lg border px-3 py-2">
                                             </td>
                                             <td class="px-3 py-3">
-                                                <textarea form="{{ $extensionFormId }}" name="request_note" rows="2" required class="w-full min-w-[250px] rounded-lg border px-3 py-2">{{ old('request_note', $extension->request_note) }}</textarea>
+                                                <textarea form="{{ $extensionFormId }}" name="request_note" rows="2" required @readonly(! $canEditExtension) class="w-full min-w-[250px] rounded-lg border px-3 py-2">{{ old('request_note', $extension->request_note) }}</textarea>
                                             </td>
                                             <td class="px-3 py-3">
                                                 @if($canReviewExtension)
@@ -239,12 +240,14 @@
                                             <td class="break-words px-3 py-3 text-slate-600">{{ $extension->reviewer?->name ?: '—' }}</td>
                                             <td class="px-3 py-3">
                                                 <div class="flex justify-end gap-2">
+                                                    @if($canEditExtension)
                                                     <button form="{{ $extensionFormId }}" class="sr-action bg-blue-600 px-3 py-2 text-white" title="Lưu"><i class="bi bi-save"></i></button>
                                                     <form method="POST" action="{{ route('scientific-research.registrations.extension.destroy', $extension) }}" onsubmit="return confirm('Xóa dòng gia hạn này?')">
                                                         @csrf
                                                         @method('DELETE')
                                                         <button class="sr-action border border-rose-200 px-3 py-2 text-rose-700" title="Xóa"><i class="bi bi-trash"></i></button>
                                                     </form>
+                                                    @endif
                                                 </div>
                                             </td>
                                         </tr>

@@ -33,6 +33,17 @@ class ScientificResearchAuditLog extends Model
                 isset($changes['from'], $changes['to'])
                     ? 'Trạng thái: '.$this->statusLabel($changes['from']).' -> '.$this->statusLabel($changes['to'])
                     : null,
+                filled($changes['appraisal_council'] ?? null) ? 'Hội đồng thẩm định: '.$changes['appraisal_council'] : null,
+                filled($changes['review_note'] ?? null) ? 'Ý kiến xử lý: '.$changes['review_note'] : null,
+            ]));
+        }
+
+        if ($this->action === 'result.reviewed') {
+            return array_values(array_filter([
+                isset($changes['from'], $changes['to'])
+                    ? 'Kết quả: '.$this->statusLabel($changes['from']).' → '.$this->statusLabel($changes['to']) : null,
+                filled($changes['council'] ?? null) ? 'Hội đồng: '.$changes['council'] : null,
+                filled($changes['council_conclusion'] ?? null) ? 'Kết luận: '.$changes['council_conclusion'] : null,
                 filled($changes['review_note'] ?? null) ? 'Ý kiến xử lý: '.$changes['review_note'] : null,
             ]));
         }
@@ -91,6 +102,10 @@ class ScientificResearchAuditLog extends Model
                 $value = $this->statusLabel($value);
             } elseif ($key === 'decision') {
                 $value = $this->decisionLabel($value);
+            } elseif ($key === 'type') {
+                $value = $this->typeLabel($value);
+            } elseif ($key === 'document_type') {
+                $value = $this->documentTypeLabel($value);
             }
 
             $lines[] = $label.': '.$this->displayValue($value);
@@ -118,6 +133,7 @@ class ScientificResearchAuditLog extends Model
             'registration.synced_standard_hours' => 'Đồng bộ sang Giờ chuẩn GV',
             'result.created' => 'Nộp kết quả nghiên cứu',
             'result.updated' => 'Cập nhật kết quả nghiên cứu',
+            'result.reviewed' => 'Thẩm định / nghiệm thu kết quả',
             'result.deleted' => 'Xóa kết quả nghiên cứu',
             'staff.created' => 'Tạo hồ sơ cán bộ',
             'staff.updated' => 'Cập nhật hồ sơ cán bộ',
@@ -185,6 +201,8 @@ class ScientificResearchAuditLog extends Model
         return [
             'DRAFT' => 'Bản nháp',
             'PROPOSED' => 'Đề xuất nhiệm vụ',
+            'PENDING' => 'Chờ xử lý',
+            'PLANNED' => 'Dự kiến',
             'SUBMITTED' => 'Chờ chỉ huy đơn vị duyệt',
             'UNIT_APPROVED' => 'Chỉ huy đơn vị đã duyệt',
             'UNDER_REVIEW' => 'Đang thẩm định',
@@ -193,9 +211,20 @@ class ScientificResearchAuditLog extends Model
             'IN_PROGRESS' => 'Đang thực hiện',
             'EXTENSION_REQUESTED' => 'Xin gia hạn',
             'ACCEPTANCE_PENDING' => 'Chờ nghiệm thu',
+            'EVALUATED' => 'Đã đánh giá',
             'COMPLETED' => 'Hoàn thành',
+            'CLOSED' => 'Đóng',
+            'CANCELLED' => 'Hủy',
+            'PAID' => 'Đã thanh toán',
+            'SETTLED' => 'Đã chốt kinh phí',
+            'RECORDED' => 'Ghi nhận',
+            'PUBLISHED' => 'Đã công bố',
             'REJECTED' => 'Từ chối',
             'ACCEPTED' => 'Đã nghiệm thu',
+            'UNIT_FORWARDED' => 'Đơn vị đã gửi KHQS tiếp nhận',
+            'PENDING_APPROVAL' => 'Chờ phê duyệt kết quả',
+            'ASSIGNED' => 'Đã giao',
+            'BLOCKED' => 'Đang vướng',
         ][$status] ?? (string) $status;
     }
 
@@ -205,6 +234,45 @@ class ScientificResearchAuditLog extends Model
             'approve' => 'Duyệt',
             'reject' => 'Từ chối',
         ][$decision] ?? (string) $decision;
+    }
+
+    private function typeLabel($type): string
+    {
+        return [
+            'ESTIMATE' => 'Dự kiến',
+            'ALLOCATED' => 'Được cấp',
+            'SPENT' => 'Đã chi/phát sinh',
+            'PAYMENT' => 'Đã thanh toán',
+            'SETTLEMENT' => 'Chốt kinh phí',
+            'ARTICLE' => 'Bài báo',
+            'TEXTBOOK' => 'Giáo trình/tài liệu',
+            'INITIATIVE' => 'Sáng kiến',
+            'MODEL' => 'Mô hình/sản phẩm',
+            'WORK' => 'Công trình',
+            'OTHER' => 'Khác',
+            'INTERNAL' => 'Cấp cơ sở',
+            'PROVINCIAL' => 'Cấp tỉnh/thành',
+            'MINISTRY' => 'Cấp bộ',
+            'NATIONAL' => 'Cấp quốc gia',
+            'INTERNATIONAL' => 'Quốc tế',
+        ][$type] ?? (string) $type;
+    }
+
+    private function documentTypeLabel($type): string
+    {
+        return [
+            'TOPIC_FILE' => 'Hồ sơ đề tài',
+            'REPORT' => 'Báo cáo',
+            'SCIENTIFIC_TEXT' => 'Văn bản khoa học',
+            'RESULT' => 'Kết quả',
+            'ARTICLE_REPORT' => 'Bài báo, báo cáo khoa học',
+            'RESEARCH_TOPIC' => 'Đề tài NCKH',
+            'INITIATIVE' => 'Sáng kiến CTKT',
+            'TEXTBOOK' => 'Giáo trình',
+            'CHRONICLE' => 'Biên niên sử',
+            'PROJECT' => 'Đề án',
+            'OTHER' => 'Khác',
+        ][$type] ?? (string) $type;
     }
 
     private function displayValue($value): string

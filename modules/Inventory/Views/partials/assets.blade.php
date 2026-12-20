@@ -843,12 +843,14 @@
         const addPublicAssetFields = (form, anchorSelector) => {
             if (!form || form.dataset.publicAssetFields === '1') return;
             form.dataset.publicAssetFields = '1';
-            const anchor = form.querySelector(anchorSelector) || form.lastElementChild;
+            let anchor = form.querySelector(anchorSelector) || form.lastElementChild;
+            // Insert grid fields beside the form's direct child, never inside its label.
+            while (anchor && anchor.parentElement !== form) anchor = anchor.parentElement;
             const wrap = document.createElement('div');
             wrap.className = 'public-asset-fields grid gap-3 rounded-lg border bg-slate-50 p-3 md:col-span-4 md:grid-cols-5';
             wrap.innerHTML = Object.entries(labels).map(([name, label]) => `<label class="text-sm font-semibold text-slate-700">${label}<input name="${name}" ${name === 'depreciation_rate' ? 'type="number" min="0" max="100" step="0.01" value="0"' : (name === 'unit_price' ? 'type="number" min="10000000" step="1000" value="10000000"' : (name === 'total_amount' ? 'type="number" min="0" step="1000"' : 'type="text"'))} ${name === 'total_amount' ? 'readonly title="Tự động tính bằng đơn giá nhân số lượng cập nhật"' : ''} class="mt-1 w-full rounded border ${name === 'total_amount' ? 'bg-slate-100 text-slate-700' : 'bg-white'} px-3 py-2"></label>`).join('');
             const type = document.createElement('label');
-            type.className = 'text-sm font-semibold text-slate-700';
+            type.className = 'block min-w-0 text-sm font-semibold text-slate-700 md:col-span-4';
             type.innerHTML = '<span class="mb-1 block">Loại quản lý</span><select name="management_type" class="w-full rounded border bg-white px-3 py-2"><option value="MATERIAL">Quản lý vật tư</option><option value="ASSET">Quản lý tài sản</option></select>';
             anchor?.before(type);
             type.after(wrap);
@@ -880,7 +882,7 @@
             qty?.addEventListener('input', autoTotal);
             syncManagementFromAsset();
         };
-        addPublicAssetFields(document.querySelector('#inventory-panel-single form'), 'button');
+        addPublicAssetFields(document.querySelector('#inventory-panel-single form'), ':scope > button');
     };
     document.addEventListener('DOMContentLoaded', init);
     document.addEventListener('turbo:load', init);

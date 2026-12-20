@@ -9,6 +9,7 @@ use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Shared\Converter;
 use PhpOffice\PhpWord\SimpleType\Jc;
+use PhpOffice\PhpWord\SimpleType\JcTable;
 use PhpOffice\PhpWord\SimpleType\TblWidth;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -330,6 +331,7 @@ class TrainingPlanWordExport
             'borderColor' => '000000',
             'width' => 100 * 50,
             'unit' => TblWidth::PERCENT,
+            'alignment' => JcTable::CENTER,
             'cellMargin' => 15,
         ]);
 

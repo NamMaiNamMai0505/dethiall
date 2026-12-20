@@ -10,7 +10,9 @@ class ScientificResearchRepositoryDocument extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['registration_id', 'title', 'document_type', 'file_path', 'file_name', 'keywords', 'summary', 'created_by'];
+    protected $fillable = ['registration_id', 'title', 'document_type', 'file_path', 'file_name', 'keywords', 'summary', 'authors', 'publisher', 'implementation_year', 'historical_import', 'created_by'];
+
+    protected $casts = ['historical_import' => 'boolean'];
 
     public function registration(): BelongsTo
     {

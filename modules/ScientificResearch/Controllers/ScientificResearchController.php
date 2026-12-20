@@ -7,10 +7,10 @@ use App\Models\User;
 use App\Support\PermissionCheck;
 use App\Support\SystemNotifier;
 use App\Support\WordExportTemplate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Database\Eloquent\Builder;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -25,13 +25,14 @@ use Modules\ScientificResearch\Models\ScientificResearchFile;
 use Modules\ScientificResearch\Models\ScientificResearchFunding;
 use Modules\ScientificResearch\Models\ScientificResearchPlan;
 use Modules\ScientificResearch\Models\ScientificResearchProduct;
-use Modules\ScientificResearch\Models\ScientificResearchRepositoryDocument;
 use Modules\ScientificResearch\Models\ScientificResearchRegistration;
 use Modules\ScientificResearch\Models\ScientificResearchRegistrationExtension;
+use Modules\ScientificResearch\Models\ScientificResearchRepositoryDocument;
 use Modules\ScientificResearch\Models\ScientificResearchResult;
 use Modules\ScientificResearch\Models\ScientificResearchStaffProfile;
 use Modules\StandardHours\Models\ResearchCategory;
 use Modules\StandardHours\Models\ResearchRecord;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ScientificResearchController extends Controller
 {
@@ -53,6 +54,9 @@ class ScientificResearchController extends Controller
                 ->take(8)
                 ->get(),
             'products' => ScientificResearchProduct::with('registration.researchCategory')
+                ->when(! PermissionCheck::can($request->user(), 'scientific-research.products.index')
+                    && ! PermissionCheck::can($request->user(), 'scientific-research.products.show'), fn (Builder $query) => $query->whereRaw('1 = 0'))
+                ->when(! $this->canManageScientificRecords($request, 'scientific-research.products'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationVisibility($registrationQuery, $request)))
                 ->when($keyword !== '', fn ($query) => $query->where(function ($q) use ($keyword): void {
                     $q->where('title', 'like', '%'.$keyword.'%')
                         ->orWhere('authors', 'like', '%'.$keyword.'%')
@@ -62,6 +66,9 @@ class ScientificResearchController extends Controller
                 ->take(12)
                 ->get(),
             'documents' => ScientificResearchRepositoryDocument::with('registration')
+                ->when(! PermissionCheck::can($request->user(), 'scientific-research.repository.index')
+                    && ! PermissionCheck::can($request->user(), 'scientific-research.repository.show'), fn (Builder $query) => $query->whereRaw('1 = 0'))
+                ->when(! $this->canManageScientificRecords($request, 'scientific-research.repository'), fn (Builder $query) => $query->where(fn (Builder $visible) => $visible->where('historical_import', true)->orWhereHas('registration', fn (Builder $registrationQuery) => $registrationQuery->where('status', ScientificResearchRegistration::STATUS_COMPLETED)->orWhere(fn (Builder $mine) => $this->scopeRegistrationVisibility($mine, $request)))))
                 ->when($keyword !== '', fn ($query) => $query->where(function ($q) use ($keyword): void {
                     $q->where('title', 'like', '%'.$keyword.'%')
                         ->orWhere('keywords', 'like', '%'.$keyword.'%')
@@ -165,12 +172,35 @@ class ScientificResearchController extends Controller
         ]);
     }
 
-    public function staff(Request $request): View { return $this->dashboard($request, 'staff'); }
-    public function plans(Request $request): View { return $this->dashboard($request, 'plans'); }
-    public function councils(Request $request): View { return $this->dashboard($request, 'councils'); }
-    public function funding(Request $request): View { return $this->dashboard($request, 'funding'); }
-    public function products(Request $request): View { return $this->dashboard($request, 'products'); }
-    public function repository(Request $request): View { return $this->dashboard($request, 'repository'); }
+    public function staff(Request $request): View
+    {
+        return $this->dashboard($request, 'staff');
+    }
+
+    public function plans(Request $request): View
+    {
+        return $this->dashboard($request, 'plans');
+    }
+
+    public function councils(Request $request): View
+    {
+        return $this->dashboard($request, 'councils');
+    }
+
+    public function funding(Request $request): View
+    {
+        return $this->dashboard($request, 'funding');
+    }
+
+    public function products(Request $request): View
+    {
+        return $this->dashboard($request, 'products');
+    }
+
+    public function repository(Request $request): View
+    {
+        return $this->dashboard($request, 'repository');
+    }
 
     private function dashboard(Request $request, string $section): View
     {
@@ -181,7 +211,7 @@ class ScientificResearchController extends Controller
 
         $registrations = ScientificResearchRegistration::query()
             ->with(['user.unit', 'researchCategory', 'announcement', 'results', 'members.user'])
-            ->when(! $this->canManageRegistrations($request), fn (Builder $query) => $this->scopeRegistrationParticipation($query, $request))
+            ->when(! $this->canManageRegistrations($request), fn (Builder $query) => $this->scopeRegistrationVisibility($query, $request))
             ->when($request->query('mine') === '1', fn ($query) => $query->where('user_id', $request->user()->id))
             ->when($request->query('review_queue') === '1', fn ($query) => $query->whereIn('status', [
                 ScientificResearchRegistration::STATUS_SUBMITTED,
@@ -207,7 +237,7 @@ class ScientificResearchController extends Controller
 
         $results = ScientificResearchResult::query()
             ->with(['registration.user', 'registration.researchCategory'])
-            ->when(! $this->canManageResults($request), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationParticipation($registrationQuery, $request)))
+            ->when(! $this->canManageResults($request), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationVisibility($registrationQuery, $request)))
             ->latest()
             ->paginate(12, ['*'], 'results_page')
             ->withQueryString();
@@ -252,9 +282,10 @@ class ScientificResearchController extends Controller
             ->orderBy('type')
             ->pluck('total', 'type');
         $visibleFundingQuery = ScientificResearchFunding::query()
-            ->when(! PermissionCheck::can($request->user(), 'scientific-research.funding.edit'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationParticipation($registrationQuery, $request)));
+            ->when(! PermissionCheck::can($request->user(), 'scientific-research.funding.edit'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationVisibility($registrationQuery, $request)));
         $dataFundingYears = (clone $visibleFundingQuery)
             ->get(['spent_on', 'created_at'])
+            ->toBase()
             ->map(fn ($item) => ($item->spent_on ?: $item->created_at)?->format('Y'))
             ->filter();
         $currentYear = (int) now()->format('Y');
@@ -362,7 +393,7 @@ class ScientificResearchController extends Controller
                 ->withQueryString(),
             'councils' => ScientificResearchCouncil::query()
                 ->with(['registration', 'members'])
-                ->when(! PermissionCheck::can($request->user(), 'scientific-research.councils.edit'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationParticipation($registrationQuery, $request)))
+                ->when(! PermissionCheck::can($request->user(), 'scientific-research.councils.edit'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationVisibility($registrationQuery, $request)))
                 ->latest()
                 ->paginate(12, ['*'], 'councils_page')
                 ->withQueryString(),
@@ -375,23 +406,30 @@ class ScientificResearchController extends Controller
             'fundingProjects' => $fundingProjects,
             'products' => ScientificResearchProduct::query()
                 ->with(['registration.user.unit', 'registration.researchCategory', 'registration.members.user.unit'])
-                ->when(! $this->canManageScientificRecords($request, 'scientific-research.products'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationParticipation($registrationQuery, $request)))
+                ->when(! $this->canManageScientificRecords($request, 'scientific-research.products'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationVisibility($registrationQuery, $request)))
                 ->latest()
                 ->paginate(12, ['*'], 'products_page')
                 ->withQueryString(),
             'repositoryDocuments' => ScientificResearchRepositoryDocument::query()
                 ->with(['registration.user.unit', 'registration.researchCategory', 'registration.members.user.unit'])
-                ->when(! $this->canManageScientificRecords($request, 'scientific-research.repository'), fn (Builder $query) => $query->whereHas('registration', fn (Builder $registrationQuery) => $this->scopeRegistrationParticipation($registrationQuery, $request)))
+                ->when(! $this->canManageScientificRecords($request, 'scientific-research.repository'), fn (Builder $query) => $query->where(fn (Builder $visible) => $visible->where('historical_import', true)->orWhereHas('registration', fn (Builder $registrationQuery) => $registrationQuery->where('status', ScientificResearchRegistration::STATUS_COMPLETED)->orWhere(fn (Builder $mine) => $this->scopeRegistrationVisibility($mine, $request)))))
+                ->when(trim((string) $request->query('repository_q')) !== '', fn (Builder $query) => $query->where(fn (Builder $search) => $search->where('title', 'like', '%'.trim((string) $request->query('repository_q')).'%')->orWhereHas('registration', fn (Builder $registrationQuery) => $registrationQuery->where('title', 'like', '%'.trim((string) $request->query('repository_q')).'%'))))
+                ->when($request->filled('repository_year'), fn (Builder $query) => $query->where(fn (Builder $year) => $year->where('implementation_year', (int) $request->query('repository_year'))
+                    ->orWhereHas('registration', fn (Builder $registrationQuery) => $registrationQuery->where('implementation_year', (int) $request->query('repository_year')))))
+                ->when($request->filled('repository_type'), fn (Builder $query) => $query->where('document_type', $request->query('repository_type')))
                 ->latest()
                 ->paginate(12, ['*'], 'repository_page')
                 ->withQueryString(),
+            'repositoryYears' => ScientificResearchRepositoryDocument::whereNotNull('implementation_year')->distinct()->pluck('implementation_year')
+                ->merge(ScientificResearchRegistration::whereHas('repositoryDocuments')->whereNotNull('implementation_year')->distinct()->pluck('implementation_year'))
+                ->unique()->sortDesc()->values(),
         ]);
     }
 
     private function dashboardData(Request $request, string $section): array
     {
         $visibleRegistrations = ScientificResearchRegistration::query()
-            ->when(! $this->canManageRegistrations($request), fn (Builder $query) => $this->scopeRegistrationParticipation($query, $request));
+            ->when(! $this->canManageRegistrations($request), fn (Builder $query) => $this->scopeRegistrationVisibility($query, $request));
         $visibleRegistrationIds = (clone $visibleRegistrations)->pluck('id');
 
         $stats = [
@@ -455,7 +493,7 @@ class ScientificResearchController extends Controller
             'section' => $section,
             'allRegistrations' => ScientificResearchRegistration::query()
                 ->with(['user.unit', 'researchCategory', 'members.user.unit'])
-                ->when(! $this->canManageRegistrations($request), fn (Builder $query) => $this->scopeRegistrationParticipation($query, $request))
+                ->when(! $this->canManageRegistrations($request), fn (Builder $query) => $this->scopeRegistrationVisibility($query, $request))
                 ->orderByDesc('id')
                 ->get(['id', 'project_code', 'title', 'user_id', 'research_category_id', 'academic_year', 'implementation_year', 'start_date', 'end_date', 'budget']),
             'internalUsers' => $this->internalUsers(),
@@ -540,11 +578,33 @@ class ScientificResearchController extends Controller
         );
     }
 
-    public function downloadFile(ScientificResearchFile $file): StreamedResponse
+    public function downloadFile(Request $request, ScientificResearchFile $file): StreamedResponse
     {
-        abort_unless(Storage::disk('public')->exists($file->file_path), 404, 'Không tìm thấy file đính kèm.');
+        $permissions = $file->owner_type === 'result'
+            ? ['scientific-research.results.show', 'scientific-research.results.index', 'scientific-research.results.approve']
+            : ['scientific-research.registrations.show', 'scientific-research.registrations.index', 'scientific-research.registrations.unit-approve', 'scientific-research.registrations.agency-approve', 'scientific-research.registrations.return', 'scientific-research.registrations.status'];
+        abort_unless(collect($permissions)->contains(fn (string $permission) => PermissionCheck::can($request->user(), $permission)), 403);
+        $registration = match ($file->owner_type) {
+            'registration' => ScientificResearchRegistration::find($file->owner_id),
+            'result' => ScientificResearchResult::find($file->owner_id)?->registration,
+            default => null,
+        };
+        abort_unless(($file->owner_type === 'result' && $this->canManageResults($request))
+            || $this->canViewRegistration($request, $registration), 403);
+        abort_unless(Storage::disk('local')->exists($file->file_path), 404, 'Không tìm thấy file đính kèm.');
 
-        return Storage::disk('public')->download($file->file_path, $file->file_name ?: basename($file->file_path));
+        return Storage::disk('local')->download($file->file_path, $file->file_name ?: basename($file->file_path));
+    }
+
+    public function downloadRepositoryDocument(Request $request, ScientificResearchRepositoryDocument $document): StreamedResponse
+    {
+        abort_unless($this->canManageScientificRecords($request, 'scientific-research.repository')
+            || (($document->historical_import || $document->registration?->status === ScientificResearchRegistration::STATUS_COMPLETED)
+                && PermissionCheck::can($request->user(), 'scientific-research.repository.index'))
+            || $this->canViewRegistration($request, $document->registration), 403);
+        abort_unless($document->file_path && Storage::disk('local')->exists($document->file_path), 404, 'Không tìm thấy tài liệu.');
+
+        return Storage::disk('local')->download($document->file_path, $document->file_name ?: basename($document->file_path));
     }
 
     public function createRegistration(): View
@@ -673,6 +733,7 @@ class ScientificResearchController extends Controller
             return $registration;
         });
         $this->audit('registration.created', $registration, $registration->title, $registration->only(['project_code', 'status']));
+        $this->notifyResultAudience($request, $registration, 'unit', 'Đề tài NCKH chờ duyệt cấp đơn vị', 'Chủ nhiệm đã gửi đăng ký đề tài. Chỉ huy đơn vị cần mở hồ sơ, thẩm định và duyệt hoặc yêu cầu bổ sung.');
 
         return redirect()
             ->route('scientific-research.registrations.show', $registration)
@@ -682,7 +743,14 @@ class ScientificResearchController extends Controller
     public function showRegistration(Request $request, ScientificResearchRegistration $registration): View
     {
         $this->authorizeRegistrationVisible($request, $registration);
-        $registration->load(['user.unit', 'researchCategory', 'announcement', 'members.user.unit', 'files', 'results.files', 'extensionRequests.requester', 'extensionRequests.reviewer']);
+        $registration->load(['user.unit', 'researchCategory', 'announcement', 'appraisalCouncil', 'members.user.unit', 'files', 'results.files', 'results.council', 'extensionRequests.requester', 'extensionRequests.reviewer']);
+        $resultIds = $registration->results->pluck('id');
+        $history = ScientificResearchAuditLog::with('user')
+            ->where(function (Builder $query) use ($registration, $resultIds): void {
+                $query->where(fn (Builder $q) => $q->where('target_type', ScientificResearchRegistration::class)->where('target_id', $registration->id))
+                    ->orWhere(fn (Builder $q) => $q->where('target_type', ScientificResearchResult::class)->whereIn('target_id', $resultIds));
+            })
+            ->latest('id')->get();
 
         return view('scientific-research::registration-show', [
             'registration' => $registration,
@@ -691,6 +759,8 @@ class ScientificResearchController extends Controller
             'openAnnouncements' => $this->openAnnouncements(),
             'statuses' => $this->registrationStatuses(),
             'internalUsers' => $this->internalUsers(),
+            'resultCouncils' => ScientificResearchCouncil::where('registration_id', $registration->id)->orderBy('name')->get(),
+            'reviewHistory' => $history,
         ]);
     }
 
@@ -699,20 +769,39 @@ class ScientificResearchController extends Controller
         $data = $request->validate([
             'status' => ['required', 'in:PROPOSED,SUBMITTED,UNIT_APPROVED,UNDER_REVIEW,NEEDS_REVISION,APPROVED,IN_PROGRESS,EXTENSION_REQUESTED,ACCEPTANCE_PENDING,COMPLETED,REJECTED'],
             'review_note' => ['nullable', 'string'],
+            'appraisal_council_id' => ['nullable', 'integer', 'exists:scientific_research_councils,id'],
             'progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
             'extended_until' => ['nullable', 'date'],
         ]);
 
         $currentStatus = $registration->status;
         $nextStatus = $data['status'];
+        abort_if($currentStatus === ScientificResearchRegistration::STATUS_ACCEPTANCE_PENDING && $nextStatus !== $currentStatus,
+            422, 'Kết quả phải được xử lý qua các bước Đơn vị gửi KHQS, KHQS tiếp nhận và phê duyệt cùng Hội đồng nghiệm thu.');
+        abort_if($nextStatus === ScientificResearchRegistration::STATUS_ACCEPTANCE_PENDING && $registration->results()->doesntExist(),
+            422, 'Cần nộp kết quả trước khi chuyển sang giai đoạn nghiệm thu.');
         $allowed = $this->allowedStatusTransitions()[$currentStatus] ?? [];
         abort_if($nextStatus !== $registration->status && ! in_array($nextStatus, $allowed, true), 422, 'Trạng thái chuyển không đúng quy trình NCKH.');
-        $this->authorizeRegistrationStatusChange($request, $nextStatus);
+        $this->authorizeRegistrationStatusChange($request, $registration, $nextStatus);
+
+        $appraisalCouncil = null;
+        if ($nextStatus === ScientificResearchRegistration::STATUS_APPROVED) {
+            $appraisalCouncil = ScientificResearchCouncil::where('registration_id', $registration->id)
+                ->where('type', 'APPRAISAL')->where('status', '!=', 'CANCELLED')
+                ->find($data['appraisal_council_id'] ?? null);
+            if (! $appraisalCouncil) {
+                throw ValidationException::withMessages(['appraisal_council_id' => 'Chọn Hội đồng thẩm định của đúng đề tài trước khi phê duyệt.']);
+            }
+        }
+        unset($data['appraisal_council_id']);
 
         $update = [
             ...$data,
             'updated_by' => $request->user()->id,
         ];
+        if ($appraisalCouncil) {
+            $update['appraisal_council_id'] = $appraisalCouncil->id;
+        }
 
         if ($nextStatus === ScientificResearchRegistration::STATUS_UNIT_APPROVED) {
             $update['unit_review_note'] = $data['review_note'] ?? null;
@@ -727,8 +816,20 @@ class ScientificResearchController extends Controller
         $this->audit('registration.status_updated', $registration, $registration->title, [
             'from' => $currentStatus,
             'to' => $data['status'],
+            'appraisal_council_id' => $appraisalCouncil?->id,
+            'appraisal_council' => $appraisalCouncil?->name,
+            'review_note' => $data['review_note'] ?? null,
             'progress_percent' => $data['progress_percent'] ?? null,
         ]);
+
+        $statusLabel = $this->registrationStatuses()[$nextStatus] ?? $nextStatus;
+        $note = filled($data['review_note'] ?? null) ? ' Ý kiến: '.$data['review_note'] : '';
+        $this->notifyResultAudience($request, $registration, 'owner', 'Cập nhật thẩm định đề tài NCKH', 'Đề tài chuyển sang trạng thái “'.$statusLabel.'”. Mở hồ sơ để xem việc cần làm.'.$note);
+        if ($nextStatus === ScientificResearchRegistration::STATUS_UNIT_APPROVED) {
+            $this->notifyResultAudience($request, $registration, 'agency', 'Đề tài NCKH chờ KHQS tiếp nhận', 'Chỉ huy đơn vị đã duyệt đề tài. Cơ quan KHQS cần mở hồ sơ và bấm “Tiếp nhận thẩm định” hoặc trả lại.', 'scientific-research.registrations.agency-approve');
+        } elseif (in_array($nextStatus, [ScientificResearchRegistration::STATUS_UNDER_REVIEW, ScientificResearchRegistration::STATUS_NEEDS_REVISION, ScientificResearchRegistration::STATUS_APPROVED, ScientificResearchRegistration::STATUS_REJECTED], true)) {
+            $this->notifyResultAudience($request, $registration, 'unit', 'Cập nhật thẩm định đề tài NCKH', 'Đề tài chuyển sang trạng thái “'.$statusLabel.'”.'.$note);
+        }
 
         return back()->with('success', 'Đã cập nhật trạng thái đăng ký.');
     }
@@ -756,7 +857,10 @@ class ScientificResearchController extends Controller
 
         $this->audit('registration.revision_submitted', $registration, $registration->title, [
             'to' => $nextStatus,
+            'revision_response_note' => $data['revision_response_note'],
         ]);
+
+        $this->notifyResultAudience($request, $registration, $nextStatus === ScientificResearchRegistration::STATUS_SUBMITTED ? 'unit' : 'agency', 'Đề tài NCKH đã gửi hồ sơ bổ sung', 'Chủ nhiệm đã hoàn thiện hồ sơ. Cần mở đề tài, kiểm tra nội dung bổ sung và tiếp tục thẩm định. Nội dung: '.$data['revision_response_note'], 'scientific-research.registrations.agency-approve');
 
         return back()->with('success', 'Đã gửi lại hồ sơ bổ sung để tiếp tục thẩm định.');
     }
@@ -774,7 +878,7 @@ class ScientificResearchController extends Controller
             'extension_request_note' => ['required', 'string'],
         ]);
 
-        if ($registration->end_date && ! \Illuminate\Support\Carbon::parse($data['extension_requested_until'])->greaterThan($registration->end_date)) {
+        if ($registration->end_date && ! Carbon::parse($data['extension_requested_until'])->greaterThan($registration->end_date)) {
             throw ValidationException::withMessages([
                 'extension_requested_until' => 'Ngày xin gia hạn phải sau ngày kết thúc hiện tại của đề tài.',
             ]);
@@ -804,6 +908,7 @@ class ScientificResearchController extends Controller
         $this->audit('registration.extension_requested', $registration, $registration->title, [
             'requested_until' => $data['extension_requested_until'],
         ]);
+        $this->notifyResultAudience($request, $registration, 'agency', 'Đề tài NCKH chờ duyệt gia hạn', 'Chủ nhiệm đã gửi yêu cầu gia hạn đến '.$data['extension_requested_until'].'. Cơ quan KHQS cần xem xét và duyệt hoặc từ chối.', 'scientific-research.registrations.agency-approve');
 
         return back()->with('success', 'Đã gửi yêu cầu xin gia hạn đến bộ phận thẩm định.');
     }
@@ -870,6 +975,9 @@ class ScientificResearchController extends Controller
     {
         $extension->load('registration');
         $this->authorizeRegistrationOwnerOrEditor($request, $extension->registration);
+        $canReview = PermissionCheck::can($request->user(), 'scientific-research.registrations.agency-approve')
+            || PermissionCheck::can($request->user(), 'scientific-research.registrations.status');
+        abort_unless($canReview || $extension->status === ScientificResearchRegistrationExtension::STATUS_PENDING, 403);
 
         $data = $request->validate([
             'requested_until' => ['required', 'date'],
@@ -880,14 +988,12 @@ class ScientificResearchController extends Controller
 
         $registration = $extension->registration;
 
-        if ($registration->end_date && ! \Illuminate\Support\Carbon::parse($data['requested_until'])->greaterThan($registration->start_date ?: $registration->end_date->copy()->subDay())) {
+        if ($registration->end_date && ! Carbon::parse($data['requested_until'])->greaterThan($registration->start_date ?: $registration->end_date->copy()->subDay())) {
             throw ValidationException::withMessages([
                 'requested_until' => 'Ngày gia hạn phải hợp lệ so với thời gian đề tài.',
             ]);
         }
 
-        $canReview = PermissionCheck::can($request->user(), 'scientific-research.registrations.agency-approve')
-            || PermissionCheck::can($request->user(), 'scientific-research.registrations.status');
         $nextStatus = $canReview ? ($data['status'] ?? $extension->status) : $extension->status;
 
         $extension->update([
@@ -929,6 +1035,9 @@ class ScientificResearchController extends Controller
         $extension->load('registration');
         $registration = $extension->registration;
         $this->authorizeRegistrationOwnerOrEditor($request, $registration);
+        abort_unless($extension->status === ScientificResearchRegistrationExtension::STATUS_PENDING
+            || PermissionCheck::can($request->user(), 'scientific-research.registrations.agency-approve')
+            || PermissionCheck::can($request->user(), 'scientific-research.registrations.status'), 403);
 
         $wasPending = $extension->status === ScientificResearchRegistrationExtension::STATUS_PENDING;
         $extension->delete();
@@ -1054,19 +1163,28 @@ class ScientificResearchController extends Controller
 
     public function storeResult(Request $request, ScientificResearchRegistration $registration): RedirectResponse
     {
-        $this->authorizeRegistrationParticipantOrManager($request, $registration);
+        abort_unless($this->isRegistrationParticipant($request, $registration), 403);
+        abort_unless(in_array($registration->status, [
+            ScientificResearchRegistration::STATUS_APPROVED,
+            ScientificResearchRegistration::STATUS_IN_PROGRESS,
+            ScientificResearchRegistration::STATUS_EXTENSION_REQUESTED,
+            ScientificResearchRegistration::STATUS_ACCEPTANCE_PENDING,
+        ], true), 422, 'Đề tài chưa ở giai đoạn nộp kết quả.');
+        $lastResult = $registration->results()->latest('id')->first();
+        abort_unless(! $lastResult || $lastResult->status === ScientificResearchResult::STATUS_NEEDS_REVISION, 422, 'Kết quả đã gửi đang được xử lý. Chỉ nộp bổ sung khi hồ sơ được yêu cầu hoàn thiện.');
         $data = $request->validate([
             'completed_on' => ['nullable', 'date'],
             'implementation_year' => ['required', 'integer', 'min:2000', 'max:2200'],
             'summary' => ['nullable', 'string'],
-            'files.*' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,zip,rar,txt', 'max:20480'],
+            'files' => ['required', 'array', 'min:1', 'max:20'],
+            'files.*' => ['required', 'file', 'mimes:pdf,doc,docx,xls,xlsx,zip,rar,txt', 'max:20480'],
         ]);
 
         DB::transaction(function () use ($request, $registration, $data): void {
             $result = ScientificResearchResult::create([
                 ...collect($data)->except('files')->all(),
                 'registration_id' => $registration->id,
-                'status' => 'SUBMITTED',
+                'status' => ScientificResearchResult::STATUS_SUBMITTED,
                 'submitted_at' => now(),
                 'created_by' => $request->user()->id,
                 'updated_by' => $request->user()->id,
@@ -1078,10 +1196,12 @@ class ScientificResearchController extends Controller
             ]);
 
             $this->storeFiles($request, 'files', 'result', $result->id);
-            $this->audit('result.created', $result, $registration->title, ['registration_id' => $registration->id]);
+            $this->audit('result.created', $result, $registration->title, ['registration_id' => $registration->id, 'files' => count($request->file('files', []))]);
         });
 
-        return back()->with('success', 'Đã nộp kết quả nghiên cứu khoa học.');
+        $this->notifyResultAudience($request, $registration, 'unit', 'Có kết quả NCKH chờ gửi duyệt', 'Chủ nhiệm đã nộp kết quả. Chỉ huy đơn vị cần mở hồ sơ, kiểm tra tài liệu và bấm “Gửi Cơ quan KHQS tiếp nhận” hoặc yêu cầu bổ sung.');
+
+        return back()->with('success', 'Đã nộp kết quả và thông báo cho Chỉ huy đơn vị. Bước tiếp theo: đơn vị kiểm tra, gửi Cơ quan KHQS tiếp nhận.');
     }
 
     public function storeStaff(Request $request): RedirectResponse
@@ -1118,7 +1238,7 @@ class ScientificResearchController extends Controller
             'ends_on' => ['nullable', 'date', 'after_or_equal:starts_on'],
         ]);
         $registration = ScientificResearchRegistration::with('user.unit')->findOrFail($data['registration_id']);
-        $this->authorizeRegistrationManager($request, $registration, 'scientific-research.plans.edit');
+        $this->authorizeRegistrationManager($request, $registration, 'scientific-research.plans.create');
         $data['assigned_tasks'] = $this->planAssignedTasksPayload($request);
         $plan = ScientificResearchPlan::create($data + [
             'name' => 'Kế hoạch: '.$registration->title,
@@ -1210,6 +1330,8 @@ class ScientificResearchController extends Controller
             'description' => ['nullable', 'string'],
             'status' => ['required', 'in:RECORDED,PUBLISHED,ACCEPTED'],
         ]);
+        abort_if($data['status'] === 'ACCEPTED'
+            && ! PermissionCheck::can($request->user(), 'scientific-research.results.approve'), 403);
         $registration = ScientificResearchRegistration::findOrFail($data['registration_id']);
         $this->authorizeRegistrationParticipantOrManager($request, $registration);
         $product = ScientificResearchProduct::create($data + ['created_by' => $request->user()->id]);
@@ -1220,23 +1342,30 @@ class ScientificResearchController extends Controller
 
     public function storeRepositoryDocument(Request $request): RedirectResponse
     {
+        $historical = $request->boolean('historical_import');
+        abort_if($historical && ! PermissionCheck::can($request->user(), 'scientific-research.results.approve'), 403);
         $data = $request->validate([
-            'registration_id' => ['required', 'exists:scientific_research_registrations,id'],
+            'registration_id' => [$historical ? 'nullable' : 'required', 'exists:scientific_research_registrations,id'],
             'title' => ['required', 'string', 'max:255'],
-            'document_type' => ['required', 'in:TOPIC_FILE,REPORT,SCIENTIFIC_TEXT,RESULT,OTHER'],
+            'document_type' => ['required', 'in:TOPIC_FILE,REPORT,SCIENTIFIC_TEXT,RESULT,ARTICLE_REPORT,RESEARCH_TOPIC,INITIATIVE,TEXTBOOK,CHRONICLE,PROJECT,OTHER'],
+            'authors' => ['nullable', 'string', 'max:500'],
+            'publisher' => ['nullable', 'string', 'max:255'],
+            'implementation_year' => [$historical ? 'required' : 'nullable', 'integer', 'min:1900', 'max:2200'],
             'keywords' => ['nullable', 'string', 'max:500'],
             'summary' => ['nullable', 'string'],
-            'file' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,zip,rar,txt', 'max:20480'],
+            'file' => [$historical ? 'required' : 'nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,zip,rar,txt', 'max:20480'],
         ]);
-        $registration = ScientificResearchRegistration::findOrFail($data['registration_id']);
-        $this->authorizeRegistrationParticipantOrManager($request, $registration);
+        if (! empty($data['registration_id'])) {
+            $registration = ScientificResearchRegistration::findOrFail($data['registration_id']);
+            $this->authorizeRegistrationParticipantOrManager($request, $registration);
+        }
         if ($request->hasFile('file')) {
             $file = $request->file('file');
-            $data['file_path'] = $file->store('scientific-research/repository', 'public');
+            $data['file_path'] = $file->store('scientific-research/repository', 'local');
             $data['file_name'] = $file->getClientOriginalName();
         }
         unset($data['file']);
-        $document = ScientificResearchRepositoryDocument::create($data + ['created_by' => $request->user()->id]);
+        $document = ScientificResearchRepositoryDocument::create($data + ['created_by' => $request->user()->id, 'historical_import' => $historical]);
         $this->audit('repository.created', $document, $document->title, $data);
 
         return back()->with('success', 'Đã lưu tài liệu vào kho dữ liệu NCKH.');
@@ -1303,23 +1432,114 @@ class ScientificResearchController extends Controller
     public function updateResult(Request $request, ScientificResearchResult $result): RedirectResponse
     {
         $result->load('registration.members');
-        $this->authorizeRegistrationParticipantOrManager($request, $result->registration);
+        abort_unless($this->isRegistrationParticipant($request, $result->registration), 403);
+        abort_if($request->has('status') && $request->input('status') !== $result->status, 403);
+        abort_if($request->has('review_note') && $request->input('review_note') !== $result->review_note, 403);
         $data = $request->validate([
             'completed_on' => ['nullable', 'date'],
             'implementation_year' => ['required', 'integer', 'min:2000', 'max:2200'],
             'summary' => ['nullable', 'string'],
-            'status' => ['required', 'in:SUBMITTED,ACCEPTED,NEEDS_REVISION,REJECTED'],
-            'review_note' => ['nullable', 'string'],
         ]);
-
-        $result->update($data + [
-            'reviewed_by' => $request->user()->id,
-            'reviewed_at' => now(),
-            'updated_by' => $request->user()->id,
-        ]);
+        abort_unless($result->status === ScientificResearchResult::STATUS_SUBMITTED, 422, 'Kết quả đã chuyển xử lý; muốn bổ sung cần chờ yêu cầu hoàn thiện và nộp lần mới.');
+        $result->update($data + ['updated_by' => $request->user()->id]);
         $this->audit('result.updated', $result, $result->registration?->title, $data);
 
         return back()->with('success', 'Đã cập nhật kết quả NCKH.');
+    }
+
+    public function reviewResult(Request $request, ScientificResearchResult $result): RedirectResponse
+    {
+        $result->load('registration.user', 'files');
+        $registration = $result->registration;
+        abort_unless($registration && (int) $registration->results()->latest('id')->value('id') === (int) $result->id, 422, 'Chỉ xử lý lần nộp kết quả mới nhất.');
+        $data = $request->validate([
+            'decision' => ['required', 'in:forward,receive,approve,revise,reject'],
+            'review_note' => ['nullable', 'string', 'max:5000'],
+            'council_id' => ['nullable', 'integer', 'exists:scientific_research_councils,id'],
+            'council_conclusion' => ['nullable', 'string', 'max:10000'],
+        ]);
+        $decision = $data['decision'];
+        $from = $result->status;
+        $isUnit = PermissionCheck::can($request->user(), 'scientific-research.registrations.unit-approve')
+            && $this->isRegistrationInUserUnit($request, $registration);
+        $isAgency = PermissionCheck::can($request->user(), 'scientific-research.results.approve');
+        $unitAction = $from === ScientificResearchResult::STATUS_SUBMITTED && in_array($decision, ['forward', 'revise'], true);
+        $agencyAction = ($from === ScientificResearchResult::STATUS_UNIT_FORWARDED && in_array($decision, ['receive', 'revise', 'reject'], true))
+            || ($from === ScientificResearchResult::STATUS_PENDING_APPROVAL && in_array($decision, ['approve', 'revise', 'reject'], true));
+        abort_unless(($unitAction && $isUnit) || ($agencyAction && $isAgency), 403, 'Thao tác không đúng bước xử lý kết quả.');
+        if (in_array($decision, ['revise', 'reject'], true) && blank($data['review_note'] ?? null)) {
+            throw ValidationException::withMessages(['review_note' => 'Cần ghi rõ nội dung phải bổ sung hoặc lý do không duyệt.']);
+        }
+        $council = null;
+        if ($decision === 'approve') {
+            $council = ScientificResearchCouncil::where('registration_id', $registration->id)
+                ->where('type', 'ACCEPTANCE')
+                ->where('status', '!=', 'CANCELLED')
+                ->find($data['council_id'] ?? null);
+            if (! $council || blank($data['council_conclusion'] ?? null)) {
+                throw ValidationException::withMessages(['council_id' => 'Chọn Hội đồng nghiệm thu của đề tài và nhập kết luận của Hội đồng trước khi duyệt.']);
+            }
+        }
+        $to = match ($decision) {
+            'forward' => ScientificResearchResult::STATUS_UNIT_FORWARDED,
+            'receive' => ScientificResearchResult::STATUS_PENDING_APPROVAL,
+            'approve' => ScientificResearchResult::STATUS_ACCEPTED,
+            'revise' => ScientificResearchResult::STATUS_NEEDS_REVISION,
+            default => ScientificResearchResult::STATUS_REJECTED,
+        };
+        DB::transaction(function () use ($request, $result, $registration, $data, $decision, $from, $to, $council): void {
+            $result->update([
+                'status' => $to,
+                'review_note' => $data['review_note'] ?? null,
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
+                'council_id' => $council?->id,
+                'council_conclusion' => $data['council_conclusion'] ?? null,
+                'updated_by' => $request->user()->id,
+            ]);
+            if ($decision === 'approve') {
+                $registration->update(['status' => ScientificResearchRegistration::STATUS_COMPLETED, 'progress_percent' => 100, 'updated_by' => $request->user()->id]);
+                foreach ($result->files as $file) {
+                    ScientificResearchRepositoryDocument::create([
+                        'registration_id' => $registration->id,
+                        'title' => $file->file_name,
+                        'document_type' => 'RESULT',
+                        'implementation_year' => $result->implementation_year,
+                        'file_path' => $file->file_path,
+                        'file_name' => $file->file_name,
+                        'summary' => $result->summary,
+                        'created_by' => $request->user()->id,
+                    ]);
+                }
+            }
+            $this->audit('result.reviewed', $result, $registration->title, [
+                'registration_id' => $registration->id, 'from' => $from, 'to' => $to,
+                'review_note' => $data['review_note'] ?? null,
+                'council' => $council?->name, 'council_conclusion' => $data['council_conclusion'] ?? null,
+            ]);
+        });
+
+        $notifications = match ($decision) {
+            'forward' => [['agency', 'Kết quả NCKH chờ KHQS tiếp nhận', 'Đơn vị đã gửi kết quả. Cơ quan KHQS cần mở hồ sơ, kiểm tra tài liệu và bấm “Tiếp nhận” hoặc trả lại.']],
+            'receive' => [['agency', 'Kết quả NCKH chờ phê duyệt', 'Cơ quan KHQS đã tiếp nhận. Cần chọn Hội đồng nghiệm thu, nhập kết luận, rồi duyệt hoàn thành hoặc trả lại.']],
+            'approve' => [['owner', 'Đề tài đã hoàn thành', 'Kết quả đã được phê duyệt. Hồ sơ và tài liệu đã được lưu vào kho dữ liệu NCKH.']],
+            'revise' => [['owner', 'Kết quả NCKH cần bổ sung', 'Mở hồ sơ để xem ý kiến xử lý, bổ sung tài liệu và nộp lại kết quả từ đầu.']],
+            'reject' => [['owner', 'Kết quả NCKH không được duyệt', 'Mở hồ sơ để xem lý do không duyệt và liên hệ Cơ quan KHQS nếu cần.']],
+        };
+        foreach ($notifications as [$audience, $title, $message]) {
+            $this->notifyResultAudience($request, $registration, $audience, $title, $message.(filled($data['review_note'] ?? null) ? ' Ý kiến: '.$data['review_note'] : ''));
+        }
+        if (in_array($decision, ['receive', 'approve', 'revise', 'reject'], true)) {
+            $this->notifyResultAudience($request, $registration, 'unit', 'Cập nhật xử lý kết quả NCKH', 'Kết quả đề tài đã chuyển sang bước: '.ScientificResearchResult::statusLabels()[$to].'. Mở hồ sơ để xem chi tiết.');
+        }
+        if ($decision === 'receive') {
+            $this->notifyResultAudience($request, $registration, 'owner', 'KHQS đã tiếp nhận kết quả', 'Kết quả đang chờ KHQS chọn Hội đồng, nhập kết luận và phê duyệt. Theo dõi hồ sơ để biết quyết định tiếp theo.');
+        }
+        if ($decision === 'forward') {
+            $this->notifyResultAudience($request, $registration, 'owner', 'Đơn vị đã gửi kết quả tới KHQS', 'Kết quả đã được chuyển đến Cơ quan KHQS tiếp nhận. Theo dõi bước xử lý tiếp theo trong hồ sơ.');
+        }
+
+        return back()->with('success', 'Đã xử lý kết quả: '.ScientificResearchResult::statusLabels()[$to].'.');
     }
 
     public function destroyResult(ScientificResearchResult $result): RedirectResponse
@@ -1452,6 +1672,16 @@ class ScientificResearchController extends Controller
             'conclusion' => ['nullable', 'string'],
             'status' => ['required', 'in:PLANNED,COMPLETED,CANCELLED'],
         ]);
+        if (ScientificResearchRegistration::where('appraisal_council_id', $council->id)->exists()
+            && ((int) ($data['registration_id'] ?? 0) !== (int) $council->registration_id
+                || $data['type'] !== 'APPRAISAL' || $data['status'] === 'CANCELLED')) {
+            throw ValidationException::withMessages(['type' => 'Hội đồng đã dùng để phê duyệt đề tài; không thể đổi đề tài, loại hội đồng hoặc hủy.']);
+        }
+        if (ScientificResearchResult::where('council_id', $council->id)->exists()
+            && ((int) ($data['registration_id'] ?? 0) !== (int) $council->registration_id
+                || $data['type'] !== 'ACCEPTANCE' || $data['status'] === 'CANCELLED')) {
+            throw ValidationException::withMessages(['type' => 'Hội đồng đã gắn kết quả nghiệm thu; không thể đổi đề tài, loại hội đồng hoặc hủy.']);
+        }
         $council->update($data);
         $this->audit('council.updated', $council, $council->name, $data);
 
@@ -1460,6 +1690,8 @@ class ScientificResearchController extends Controller
 
     public function destroyCouncil(ScientificResearchCouncil $council): RedirectResponse
     {
+        abort_if(ScientificResearchRegistration::where('appraisal_council_id', $council->id)->exists(), 422, 'Hội đồng đã dùng để phê duyệt đề tài; không thể xóa.');
+        abort_if(ScientificResearchResult::where('council_id', $council->id)->exists(), 422, 'Hội đồng đã gắn kết quả nghiệm thu; không thể xóa.');
         $council->members()->delete();
         $council->delete();
         $this->audit('council.deleted', $council, $council->name);
@@ -1478,7 +1710,7 @@ class ScientificResearchController extends Controller
     public function updateFunding(Request $request, ScientificResearchFunding $funding): RedirectResponse
     {
         $data = $request->validate([
-            'registration_id' => ['nullable', 'exists:scientific_research_registrations,id'],
+            'registration_id' => ['required', 'exists:scientific_research_registrations,id'],
             'item_name' => ['required', 'string', 'max:255'],
             'type' => ['required', 'in:ESTIMATE,ALLOCATED,SPENT,PAYMENT,SETTLEMENT'],
             'amount' => ['required', 'numeric', 'min:0'],
@@ -1505,7 +1737,7 @@ class ScientificResearchController extends Controller
         $product->load('registration.members');
         $this->authorizeRegistrationParticipantOrManager($request, $product->registration);
         $data = $request->validate([
-            'registration_id' => ['nullable', 'exists:scientific_research_registrations,id'],
+            'registration_id' => ['required', 'exists:scientific_research_registrations,id'],
             'type' => ['required', 'in:ARTICLE,TEXTBOOK,INITIATIVE,MODEL,WORK,OTHER'],
             'title' => ['required', 'string', 'max:255'],
             'authors' => ['nullable', 'string', 'max:500'],
@@ -1514,6 +1746,11 @@ class ScientificResearchController extends Controller
             'description' => ['nullable', 'string'],
             'status' => ['required', 'in:RECORDED,PUBLISHED,ACCEPTED'],
         ]);
+        abort_if(($data['status'] === 'ACCEPTED' || $product->status === 'ACCEPTED')
+            && ! PermissionCheck::can($request->user(), 'scientific-research.results.approve'), 403);
+        if (isset($data['registration_id']) && (int) $data['registration_id'] !== (int) $product->registration_id) {
+            $this->authorizeRegistrationParticipantOrManager($request, ScientificResearchRegistration::findOrFail($data['registration_id']));
+        }
         $product->update($data);
         $this->audit('product.updated', $product, $product->title, $data);
 
@@ -1534,19 +1771,29 @@ class ScientificResearchController extends Controller
     public function updateRepositoryDocument(Request $request, ScientificResearchRepositoryDocument $document): RedirectResponse
     {
         $document->load('registration.members');
-        $this->authorizeRegistrationParticipantOrManager($request, $document->registration);
+        if ($document->historical_import) {
+            abort_unless(PermissionCheck::can($request->user(), 'scientific-research.results.approve'), 403);
+        } else {
+            $this->authorizeRegistrationParticipantOrManager($request, $document->registration);
+        }
         $data = $request->validate([
-            'registration_id' => ['nullable', 'exists:scientific_research_registrations,id'],
+            'registration_id' => [$document->historical_import ? 'nullable' : 'required', 'exists:scientific_research_registrations,id'],
             'title' => ['required', 'string', 'max:255'],
-            'document_type' => ['required', 'in:TOPIC_FILE,REPORT,SCIENTIFIC_TEXT,RESULT,OTHER'],
+            'document_type' => ['required', 'in:TOPIC_FILE,REPORT,SCIENTIFIC_TEXT,RESULT,ARTICLE_REPORT,RESEARCH_TOPIC,INITIATIVE,TEXTBOOK,CHRONICLE,PROJECT,OTHER'],
+            'authors' => ['nullable', 'string', 'max:500'],
+            'publisher' => ['nullable', 'string', 'max:255'],
+            'implementation_year' => ['nullable', 'integer', 'min:1900', 'max:2200'],
             'keywords' => ['nullable', 'string', 'max:500'],
             'summary' => ['nullable', 'string'],
             'file' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,zip,rar,txt', 'max:20480'],
         ]);
+        if (isset($data['registration_id']) && (int) $data['registration_id'] !== (int) $document->registration_id) {
+            $this->authorizeRegistrationParticipantOrManager($request, ScientificResearchRegistration::findOrFail($data['registration_id']));
+        }
 
         if ($request->hasFile('file')) {
             $file = $request->file('file');
-            $data['file_path'] = $file->store('scientific-research/repository', 'public');
+            $data['file_path'] = $file->store('scientific-research/repository', 'local');
             $data['file_name'] = $file->getClientOriginalName();
         }
         unset($data['file']);
@@ -1768,7 +2015,7 @@ class ScientificResearchController extends Controller
         }
     }
 
-    private function authorizeRegistrationStatusChange(Request $request, string $nextStatus): void
+    private function authorizeRegistrationStatusChange(Request $request, ScientificResearchRegistration $registration, string $nextStatus): void
     {
         $permission = match ($nextStatus) {
             ScientificResearchRegistration::STATUS_UNIT_APPROVED => 'scientific-research.registrations.unit-approve',
@@ -1780,6 +2027,9 @@ class ScientificResearchController extends Controller
         };
 
         abort_unless(PermissionCheck::can($request->user(), $permission), 403);
+        if ($permission === 'scientific-research.registrations.unit-approve') {
+            abort_unless($this->isRegistrationInUserUnit($request, $registration), 403);
+        }
     }
 
     private function canManageRegistrations(Request $request): bool
@@ -1788,7 +2038,6 @@ class ScientificResearchController extends Controller
             'scientific-research.registrations.edit',
             'scientific-research.registrations.delete',
             'scientific-research.registrations.status',
-            'scientific-research.registrations.unit-approve',
             'scientific-research.registrations.agency-approve',
             'scientific-research.registrations.return',
         ])->contains(fn (string $permission) => PermissionCheck::can($request->user(), $permission));
@@ -1820,6 +2069,36 @@ class ScientificResearchController extends Controller
         });
     }
 
+    private function scopeRegistrationVisibility(Builder $query, Request $request): Builder
+    {
+        $userId = (int) $request->user()->id;
+        $unitId = (int) $request->user()->unit_id;
+        $canReviewUnit = $unitId > 0 && PermissionCheck::can($request->user(), 'scientific-research.registrations.unit-approve');
+
+        return $query->where(function (Builder $visibleQuery) use ($userId, $unitId, $canReviewUnit): void {
+            $visibleQuery->where('user_id', $userId)
+                ->orWhereHas('members', fn (Builder $memberQuery) => $memberQuery->where('user_id', $userId));
+            if ($canReviewUnit) {
+                $visibleQuery->orWhereHas('user', fn (Builder $userQuery) => $userQuery->where('unit_id', $unitId));
+            }
+        });
+    }
+
+    private function isRegistrationInUserUnit(Request $request, ScientificResearchRegistration $registration): bool
+    {
+        $unitId = (int) $request->user()->unit_id;
+
+        return $unitId > 0 && (int) $registration->user?->unit_id === $unitId;
+    }
+
+    private function canViewRegistration(Request $request, ?ScientificResearchRegistration $registration): bool
+    {
+        return $registration !== null && ($this->canManageRegistrations($request)
+            || $this->isRegistrationParticipant($request, $registration)
+            || (PermissionCheck::can($request->user(), 'scientific-research.registrations.unit-approve')
+                && $this->isRegistrationInUserUnit($request, $registration)));
+    }
+
     private function isRegistrationParticipant(Request $request, ?ScientificResearchRegistration $registration): bool
     {
         if (! $registration) {
@@ -1841,12 +2120,12 @@ class ScientificResearchController extends Controller
 
     private function authorizeRegistrationVisible(Request $request, ScientificResearchRegistration $registration): void
     {
-        abort_unless($this->canManageRegistrations($request) || $this->isRegistrationParticipant($request, $registration), 403);
+        abort_unless($this->canViewRegistration($request, $registration), 403);
     }
 
     private function authorizeRegistrationManager(Request $request, ScientificResearchRegistration $registration, string $permission): void
     {
-        abort_unless(PermissionCheck::can($request->user(), $permission) && $this->canManageRegistrations($request), 403);
+        abort_unless(PermissionCheck::can($request->user(), $permission), 403);
     }
 
     private function authorizeRegistrationParticipantOrManager(Request $request, ?ScientificResearchRegistration $registration): void
@@ -1975,6 +2254,34 @@ class ScientificResearchController extends Controller
         ]);
     }
 
+    private function notifyResultAudience(Request $request, ScientificResearchRegistration $registration, string $audience, string $title, string $message, string $agencyPermission = 'scientific-research.results.approve'): void
+    {
+        $actor = $request->user();
+        $recipients = match ($audience) {
+            'owner' => collect([$registration->user])->merge($registration->members()->with('user')->get()->pluck('user')),
+            'unit' => $registration->user?->unit_id
+                ? User::query()->where('unit_id', $registration->user->unit_id)->get()
+                    ->filter(fn (User $user) => PermissionCheck::can($user, 'scientific-research.registrations.unit-approve'))
+                : collect(),
+            'agency' => User::query()->get()
+                ->filter(fn (User $user) => PermissionCheck::can($user, $agencyPermission)),
+            default => collect(),
+        };
+        foreach ($recipients->filter(fn ($user) => $user && $user->id !== $actor->id)->unique('id') as $recipient) {
+            SystemNotifier::notifyUser(
+                recipient: $recipient,
+                actor: $actor,
+                module: 'scientific-research',
+                action: 'review',
+                title: $title,
+                message: $registration->title.' — '.$message,
+                url: route('scientific-research.registrations.show', $registration),
+                type: SystemNotifier::TYPE_SYSTEM_CHANGE,
+                sendEmail: false,
+            );
+        }
+    }
+
     private function storeFiles(Request $request, string $input, string $ownerType, int $ownerId): void
     {
         foreach ($request->file($input, []) as $file) {
@@ -1982,7 +2289,7 @@ class ScientificResearchController extends Controller
                 continue;
             }
 
-            $path = $file->store('scientific-research/'.$ownerType, 'public');
+            $path = $file->store('scientific-research/'.$ownerType, 'local');
             ScientificResearchFile::create([
                 'owner_type' => $ownerType,
                 'owner_id' => $ownerId,

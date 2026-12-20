@@ -22,6 +22,11 @@ class InventoryReportTemplateController extends ModuleBaseController
 
     public function download(Request $request)
     {
+        // Báo cáo Word/Excel dựng toàn bộ trong bộ nhớ; kho vật tư lớn dễ vượt
+        // giới hạn 128M mặc định (fatal giữa chừng hoặc chờ rất lâu).
+        @ini_set('memory_limit', '1024M');
+        @set_time_limit(300);
+
         $files = [
             'position' => 'bao-cao-thuc-luc-hien-co-theo-vi-tri.docx',
             'total-position' => 'bao-cao-thuc-luc-hien-co-tong-the.docx',
@@ -57,6 +62,12 @@ class InventoryReportTemplateController extends ModuleBaseController
         [$path, $filename] = $this->resolveTemplate($request, $files[$type], $type);
         abort_unless(is_file($path), 404, 'Chưa có mẫu báo cáo tương ứng.');
 
+        // Mẫu dùng ${bang_du_lieu} (đổ cả danh sách vào một ô) chỉ TemplateProcessor
+        // mới hiểu; bộ đổ theo bảng bên dưới sẽ để nguyên biến => ra đúng file mẫu.
+        if ($this->usesTextRowsVariable($path)) {
+            return $this->fillVariableTemplate($request, $path, $filename, $type);
+        }
+
         return in_array($type, ['position', 'total-position', 'unit', 'using-position', 'using-total'], true)
             ? $this->fillPositionTemplate($request, $path, $filename, $type)
             : $this->fillReportTemplate($request, $path, $filename, $type);
@@ -65,13 +76,17 @@ class InventoryReportTemplateController extends ModuleBaseController
     private function resolveTemplate(Request $request, string $defaultFilename, string $type): array
     {
         if ($this->hasUploadedTemplate($request)) {
-            $template = InventoryReportTemplate::whereKey($request->integer('template_id'))->where('active', true)->first();
-            $path = $template?->absolutePath();
-            if ($template && $template->report_type === $type && $path && is_file($path)) {
-                abort_unless(strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'docx', 422, 'Mẫu báo cáo Word phải là file .docx.');
+            // Người dùng đã chọn mẫu cụ thể: phải dùng đúng mẫu đó, không tự tìm mẫu khác.
+            $template = InventoryReportTemplate::whereKey($request->integer('template_id'))
+                ->where('active', true)
+                ->where('report_type', $type)
+                ->first();
+            abort_unless($template, 404, 'Không tìm thấy mẫu báo cáo đã chọn.');
+            $path = $template->absolutePath();
+            abort_unless($path && is_file($path), 404, 'File mẫu báo cáo đã chọn không tồn tại trên máy chủ.');
+            abort_unless(strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'docx', 422, 'Mẫu báo cáo Word phải là file .docx.');
 
-                return [$path, $template->versionedDownloadName()];
-            }
+            return [$path, $template->versionedDownloadName()];
         }
 
         $custom = InventoryReportTemplate::where('report_type', $type)->where('active', true)->latest()->first();
@@ -102,12 +117,25 @@ class InventoryReportTemplateController extends ModuleBaseController
         return $templateId !== '' && ctype_digit($templateId) && (int) $templateId > 0;
     }
 
-    private function fillUploadedVariableTemplate(Request $request, string $type): mixed
+    /** Mẫu có ${bang_du_lieu} phải đổ bằng TemplateProcessor, không đổ theo hàng bảng. */
+    private function usesTextRowsVariable(string $path): bool
     {
-        $template = InventoryReportTemplate::whereKey($request->integer('template_id'))->where('active', true)->where('report_type', $type)->first();
-        abort_unless($template, 404, 'Không tìm thấy mẫu báo cáo đã chọn.');
-        $path = $template->absolutePath();
-        abort_unless($path && is_file($path), 404, 'File mẫu báo cáo đã chọn không tồn tại.');
+        $zip = new \ZipArchive();
+        if ($zip->open($path) !== true) {
+            return false;
+        }
+        $document = (string) $zip->getFromName('word/document.xml');
+        $zip->close();
+
+        return str_contains($document, '${bang_du_lieu}');
+    }
+
+    private function fillVariableTemplate(Request $request, string $path, string $filename, string $type): mixed
+    {
+        $template = InventoryReportTemplate::whereKey($request->integer('template_id'))
+            ->where('active', true)
+            ->where('report_type', $type)
+            ->first();
         abort_unless(strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'docx', 422, 'Mẫu báo cáo Word phải là file .docx.');
 
         [$rowsData, $assets] = $this->loadReportRows($request, $type);
@@ -142,8 +170,8 @@ class InventoryReportTemplateController extends ModuleBaseController
             'den_ngay' => $request->filled('to') ? date('d/m/Y', strtotime($request->input('to'))) : $today->format('d/m/Y'),
             'tieu_de' => $titles[$type] ?? 'Báo cáo vật tư',
             'loai_bao_cao' => $titles[$type] ?? 'Báo cáo vật tư',
-            'ten_mau' => $template->name,
-            'ma_mau' => $template->code,
+            'ten_mau' => $template?->name ?? pathinfo($filename, PATHINFO_FILENAME),
+            'ma_mau' => $template?->code ?? '',
             'tong_so' => (string) $rowsData->count(),
             'tong_so_luong' => (string) $rowsData->sum(fn ($item) => (float) ($item->quantity ?? $item->asset?->quantity ?? 0)),
             'tong_vat_tu' => (string) $assets->count(),
@@ -199,7 +227,7 @@ class InventoryReportTemplateController extends ModuleBaseController
             $processor->setValue('bang_du_lieu', $textRows);
         }
 
-        $safeCode = preg_replace('/[^A-Za-z0-9_-]+/', '-', $template->code ?: 'mau-bao-cao-vat-tu');
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]+/', '-', $template?->code ?: pathinfo($filename, PATHINFO_FILENAME));
         $output = storage_path('app/'.$safeCode.'-'.now()->format('YmdHis').'.docx');
         $processor->saveAs($output);
         $this->applyRequestedPaperSizeToDocx($request, $output);
@@ -354,6 +382,7 @@ class InventoryReportTemplateController extends ModuleBaseController
             $this->removeEmptyRepairSection($xpath, $assets->whereIn('status', ['BROKEN', 'REPAIRING'])->values());
         }
         $this->replaceScalarTemplateValues($xpath, $request, $type);
+        $this->removeUnfilledTemplateRows($xpath);
         $this->applyRequestedPaperSize($xml, $xpath, $request, 'landscape');
         $documentXml = $xml->saveXML();
         $zip->close();
@@ -417,13 +446,22 @@ class InventoryReportTemplateController extends ModuleBaseController
         }
 
         $rowIndex = $headerRow + 1;
-        foreach ($rowValues as $values) {
-            $columnIndex = 1;
-            foreach ($columns as $key) {
-                $sheet->setCellValue($this->excelCell($columnIndex, $rowIndex), $values[$key] ?? '');
-                $columnIndex++;
+        // Ghi theo lô bằng fromArray: 10.000 dòng mà setCellValue từng ô rất chậm
+        // và tốn bộ nhớ (mỗi ô là một object Cell).
+        if ($rowValues->isNotEmpty()) {
+            $chunk = [];
+            foreach ($rowValues as $values) {
+                $chunk[] = array_map(fn ($key) => $values[$key] ?? '', array_values($columns));
+                if (count($chunk) >= 500) {
+                    $sheet->fromArray($chunk, null, 'A'.$rowIndex);
+                    $rowIndex += count($chunk);
+                    $chunk = [];
+                }
             }
-            $rowIndex++;
+            if ($chunk) {
+                $sheet->fromArray($chunk, null, 'A'.$rowIndex);
+                $rowIndex += count($chunk);
+            }
         }
 
         $lastColumn = count($columns);
@@ -435,8 +473,10 @@ class InventoryReportTemplateController extends ModuleBaseController
             $sheet->getStyle('A'.$headerRow.':'.$this->excelCell($lastColumn, $headerRow))->getFont()->setBold(true);
             $sheet->getStyle($tableRange)
                 ->getBorders()->getAllBorders()->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
+            $autoSize = $rowValues->count() <= 500;
             for ($column = 1; $column <= $lastColumn; $column++) {
-                $sheet->getColumnDimensionByColumn($column)->setAutoSize(true);
+                $dimension = $sheet->getColumnDimensionByColumn($column);
+                $autoSize ? $dimension->setAutoSize(true) : $dimension->setWidth(18);
             }
             $sheet->freezePane('A'.($headerRow + 1));
             $sheet->setAutoFilter($tableRange);
@@ -850,13 +890,27 @@ class InventoryReportTemplateController extends ModuleBaseController
         $removeFrom = min(array_filter([$categoryIndex, $industryIndex, $itemIndex], fn ($index) => $index !== null));
         for ($i = $rows->length - 1; $i >= $removeFrom; $i--) $table->removeChild($rows->item($i));
 
-        $rowsByCategory = collect($source)->map(fn ($record) => $this->increaseDecreaseRow($record))->groupBy('loai_vat_tu');
-        foreach ($rowsByCategory as $category => $categoryRows) {
-            if ($categoryTemplate) $this->setTemplateRowVariables($xpath, $categoryTemplate->cloneNode(true), ['loai_vat_tu' => $category ?: 'Chưa xác định loại'], $table);
-            foreach ($categoryRows->groupBy('nganh') as $industry => $industryRows) {
+        // Tôn trọng thứ tự dòng trong mẫu: ${nganh} trước ${loai_vat_tu} thì nhóm ngành trước.
+        $industryFirst = $industryIndex !== null && ($categoryIndex === null || $industryIndex < $categoryIndex);
+        $records = collect($source)->map(fn ($record) => $this->increaseDecreaseRow($record));
+        if ($industryFirst) {
+            foreach ($records->groupBy('nganh') as $industry => $industryRows) {
                 if ($industryTemplate) $this->setTemplateRowVariables($xpath, $industryTemplate->cloneNode(true), ['nganh' => $industry ?: 'Chưa xác định ngành'], $table);
-                foreach ($industryRows as $row) {
-                    $this->setTemplateRowVariables($xpath, $itemTemplate->cloneNode(true), $row, $table);
+                foreach ($industryRows->groupBy('loai_vat_tu') as $category => $categoryRows) {
+                    if ($categoryTemplate) $this->setTemplateRowVariables($xpath, $categoryTemplate->cloneNode(true), ['loai_vat_tu' => $category ?: 'Chưa xác định loại'], $table);
+                    foreach ($categoryRows as $row) {
+                        $this->setTemplateRowVariables($xpath, $itemTemplate->cloneNode(true), $row, $table);
+                    }
+                }
+            }
+        } else {
+            foreach ($records->groupBy('loai_vat_tu') as $category => $categoryRows) {
+                if ($categoryTemplate) $this->setTemplateRowVariables($xpath, $categoryTemplate->cloneNode(true), ['loai_vat_tu' => $category ?: 'Chưa xác định loại'], $table);
+                foreach ($categoryRows->groupBy('nganh') as $industry => $industryRows) {
+                    if ($industryTemplate) $this->setTemplateRowVariables($xpath, $industryTemplate->cloneNode(true), ['nganh' => $industry ?: 'Chưa xác định ngành'], $table);
+                    foreach ($industryRows as $row) {
+                        $this->setTemplateRowVariables($xpath, $itemTemplate->cloneNode(true), $row, $table);
+                    }
                 }
             }
         }
@@ -965,12 +1019,24 @@ class InventoryReportTemplateController extends ModuleBaseController
                 $value = str_replace(['${'.$key.'}', '${ '.$key.' }', '${ '.str_replace('_', '_', $key).' }'], (string) $replacement, $value);
                 $value = preg_replace('/\$\{\s*'.preg_quote($key, '/').'\s*\}/u', (string) $replacement, $value);
             }
-            $texts->item(0)->nodeValue = $value;
+            self::setXmlText($texts->item(0), $value);
             for ($i = 1; $i < $texts->length; $i++) {
                 $texts->item($i)->nodeValue = '';
             }
         }
         $table->appendChild($row);
+    }
+
+    /** Gán text an toàn: createTextNode tự escape &, <, > (nodeValue trực tiếp sẽ lỗi entity). */
+    private static function setXmlText(\DOMNode $node, string $value): void
+    {
+        $document = $node->ownerDocument;
+        while ($node->firstChild) {
+            $node->removeChild($node->firstChild);
+        }
+        if ($value !== '') {
+            $node->appendChild($document->createTextNode($value));
+        }
     }
 
     private function reportRowValues(mixed $record, string $type, int $number, ?int $tableIndex = null): array
@@ -1379,19 +1445,27 @@ class InventoryReportTemplateController extends ModuleBaseController
         $fixedColumns = $this->positionFixedColumnCount($xpath, $rows->item(0), $rows->item(1));
 
         $unitColumns = $this->positionUnitColumns($assets);
-        $fixedWidths = $this->positionFixedColumnWidths($fixedColumns);
-        $unitColumnWidth = $this->positionUnitColumnWidth($unitColumns->count(), $fixedColumns);
-        $tableWidth = array_sum($fixedWidths) + ($unitColumnWidth * $unitColumns->count());
-        $this->setDocumentLandscapeWidth($xml, $xpath, $request, $tableWidth + 1800);
-        $this->setTableFixedWidth($xml, $xpath, $table, $tableWidth);
-        $this->setUnitHeaderGroupSpan($xml, $xpath, $rows->item(0), $fixedColumns, $unitColumns->count());
-        $this->resizeRowCells($xml, $xpath, $rows->item(1), $fixedColumns + $unitColumns->count());
-        $this->setRowCellWidths($xml, $xpath, $rows->item(0), array_merge($fixedWidths, [$unitColumnWidth * $unitColumns->count()]));
-        $this->setRowCellWidths($xml, $xpath, $rows->item(1), array_merge($fixedWidths, array_fill(0, $unitColumns->count(), $unitColumnWidth)));
-        foreach ([$groupTemplate, $categoryTemplate, $itemTemplate, $roomTemplate, $totalTemplate] as $templateRow) {
-            if ($templateRow) {
-                $this->resizeRowCells($xml, $xpath, $templateRow, $fixedColumns + $unitColumns->count());
-                $this->setRowCellWidths($xml, $xpath, $templateRow, array_merge($fixedWidths, array_fill(0, $unitColumns->count(), $unitColumnWidth)));
+
+        // Xét biến trước khi xoá dòng mẫu: mẫu có thể chỉ đặt biến ở thân bảng.
+        $variableTemplate = $this->rowsUseVariables($xpath, $rows);
+
+        // Mẫu có biến: giữ nguyên cấu trúc cột của mẫu, chỉ thay biến.
+        // Can thiệp độ rộng/gộp ô ở đây là nguyên nhân "bể cột" với mẫu nhiều đơn vị.
+        if (! $variableTemplate) {
+            $fixedWidths = $this->positionFixedColumnWidths($fixedColumns);
+            $unitColumnWidth = $this->positionUnitColumnWidth($unitColumns->count(), $fixedColumns);
+            $tableWidth = array_sum($fixedWidths) + ($unitColumnWidth * $unitColumns->count());
+            $this->setDocumentLandscapeWidth($xml, $xpath, $request, $tableWidth + 1800);
+            $this->setTableFixedWidth($xml, $xpath, $table, $tableWidth);
+            $this->setUnitHeaderGroupSpan($xml, $xpath, $rows->item(0), $fixedColumns, $unitColumns->count());
+            $this->resizeRowCells($xml, $xpath, $rows->item(1), $fixedColumns + $unitColumns->count());
+            $this->setRowCellWidths($xml, $xpath, $rows->item(0), array_merge($fixedWidths, [$unitColumnWidth * $unitColumns->count()]));
+            $this->setRowCellWidths($xml, $xpath, $rows->item(1), array_merge($fixedWidths, array_fill(0, $unitColumns->count(), $unitColumnWidth)));
+            foreach ([$groupTemplate, $categoryTemplate, $itemTemplate, $roomTemplate, $totalTemplate] as $templateRow) {
+                if ($templateRow) {
+                    $this->resizeRowCells($xml, $xpath, $templateRow, $fixedColumns + $unitColumns->count());
+                    $this->setRowCellWidths($xml, $xpath, $templateRow, array_merge($fixedWidths, array_fill(0, $unitColumns->count(), $unitColumnWidth)));
+                }
             }
         }
         $this->setUnitHeaders($xml, $xpath, $rows->item(1), $unitColumns, $fixedColumns);
@@ -1401,38 +1475,72 @@ class InventoryReportTemplateController extends ModuleBaseController
         }
 
         if (in_array($type, ['position', 'using-position'], true)) {
-            $this->setTemplateRow($xml, $this->boldRow($xml, $groupTemplate->cloneNode(true)), array_merge($this->positionRowValues($fixedColumns, [null, 'VẬT TƯ, TRANG BỊ KỸ THUẬT', null, null, null]), array_fill(0, $unitColumns->count(), '')), $table);
+            $this->emitTemplateRow(
+                $xml,
+                $this->boldRow($xml, $groupTemplate->cloneNode(true)),
+                array_merge($this->positionRowValues($fixedColumns, [null, 'VẬT TƯ, TRANG BỊ KỸ THUẬT', null, null, null]), array_fill(0, $unitColumns->count(), '')),
+                $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $assets), ['nganh' => 'VẬT TƯ, TRANG BỊ KỸ THUẬT']) : null,
+                $table,
+                $xpath
+            );
         }
 
         // Cấu trúc báo cáo theo vị trí: ngành -> loại -> vật tư -> mã phòng đang lắp đặt vật tư.
         $industries = $assets->groupBy(fn ($asset) => $asset->material?->category?->parent?->name ?: 'Chưa xác định ngành');
-        $industryNo = 0;
         $buildingNames = $assets->map(fn ($asset) => $asset->classroom?->building?->name ?: 'Kho vật tư')->unique()->values();
         $buildingCount = $assets->map(fn ($asset) => $asset->classroom?->building?->name ?: 'Kho vật tư')->unique()->count();
         foreach ($industries as $industry => $industryAssets) {
-            $industryNo++;
             $industryCategory = $industryAssets->first()?->material?->category?->parent;
-            $this->setTemplateRow($xml, $groupTemplate->cloneNode(true), array_merge($this->positionRowValues($fixedColumns, [$industryCategory?->code, $industry, null, null, $industryAssets->sum('quantity')]), $this->unitQuantities($industryAssets, $unitColumns)), $table);
+            $this->emitTemplateRow(
+                $xml,
+                $groupTemplate->cloneNode(true),
+                array_merge($this->positionRowValues($fixedColumns, [$industryCategory?->code, $industry, null, null, $industryAssets->sum('quantity')]), $this->unitQuantities($industryAssets, $unitColumns)),
+                $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $industryAssets), [
+                    'ma_nganh' => (string) $industryCategory?->code,
+                    'nganh' => (string) $industry,
+                    'so_luong_nganh' => (string) $industryAssets->sum('quantity'),
+                ]) : null,
+                $table,
+                $xpath
+            );
             $types = $industryAssets->groupBy(fn ($asset) => $asset->material?->category?->name ?: 'Chưa xác định loại');
-            $typeNo = 0;
             foreach ($types as $materialTypeName => $typeAssets) {
-                $typeNo++;
                 $typeCategory = $typeAssets->first()?->material?->category;
-                $this->setTemplateRow($xml, $categoryTemplate->cloneNode(true), array_merge($this->positionRowValues($fixedColumns, [$typeCategory?->code, $materialTypeName, null, null, $typeAssets->sum('quantity')]), $this->unitQuantities($typeAssets, $unitColumns)), $table);
+                $this->emitTemplateRow(
+                    $xml,
+                    $categoryTemplate->cloneNode(true),
+                    array_merge($this->positionRowValues($fixedColumns, [$typeCategory?->code, $materialTypeName, null, null, $typeAssets->sum('quantity')]), $this->unitQuantities($typeAssets, $unitColumns)),
+                    $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $typeAssets), [
+                        'ma_loai_vat_tu' => (string) $typeCategory?->code,
+                        'loai_vat_tu' => (string) $materialTypeName,
+                        'so_luong_loai' => (string) $typeAssets->sum('quantity'),
+                    ]) : null,
+                    $table,
+                    $xpath
+                );
                 $materials = $typeAssets->groupBy(fn ($asset) => ($asset->material_id ?: $asset->asset_code ?: $asset->name).'|grade:'.($asset->grade ?: ''));
                 foreach ($materials as $materialAssets) {
                     $first = $materialAssets->first();
                     $total = $materialAssets->sum('quantity');
                     $material = $first->material;
-                    $itemValues = $this->positionRowValues($fixedColumns, [
-                        $material?->code ?: $first->asset_code,
-                        $material?->name ?: $first->name,
-                        $material?->unit ?: $first->unit,
-                        $first->grade ?: '',
-                        $total,
-                    ]);
-                    $itemValues = array_merge($itemValues, $this->unitQuantities($materialAssets, $unitColumns));
-                    $this->setTemplateRow($xml, $this->boldRow($xml, $itemTemplate->cloneNode(true)), $itemValues, $table);
+                    $itemValues = array_merge(
+                        $this->positionRowValues($fixedColumns, [$material?->code ?: $first->asset_code, $material?->name ?: $first->name, $material?->unit ?: $first->unit, $first->grade ?: '', $total]),
+                        $this->unitQuantities($materialAssets, $unitColumns)
+                    );
+                    $this->emitTemplateRow(
+                        $xml,
+                        $this->boldRow($xml, $itemTemplate->cloneNode(true), $xpath),
+                        $itemValues,
+                        $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $materialAssets), [
+                            'ma_vat_tu' => (string) ($material?->code ?: $first->asset_code),
+                            'ten_vat_tu' => (string) ($material?->name ?: $first->name),
+                            'don_vi_tinh' => (string) ($material?->unit ?: $first->unit),
+                            'phan_cap' => (string) ($first->grade ?: ''),
+                            'so_luong' => (string) $total,
+                        ]) : null,
+                        $table,
+                        $xpath
+                    );
                     if ($roomTemplate && in_array($type, ['position', 'using-position'], true)) {
                         $rooms = $materialAssets->groupBy(fn ($asset) => $asset->classroom?->id ?: 'warehouse');
                         foreach ($rooms as $roomAssets) {
@@ -1440,7 +1548,18 @@ class InventoryReportTemplateController extends ModuleBaseController
                             $roomCode = $room ? ((string) ($room->code ?: $room->name)) : 'KHO';
                             $roomRow = $roomTemplate->cloneNode(true);
                             $this->rightAlignCell($xml, $roomRow, 1);
-                            $this->setTemplateRow($xml, $roomRow, array_merge($this->positionRowValues($fixedColumns, [null, $roomCode, null, null, $roomAssets->sum('quantity')]), $this->unitQuantities($roomAssets, $unitColumns)), $table);
+                            $this->emitTemplateRow(
+                                $xml,
+                                $roomRow,
+                                array_merge($this->positionRowValues($fixedColumns, [null, $roomCode, null, null, $roomAssets->sum('quantity')]), $this->unitQuantities($roomAssets, $unitColumns)),
+                                $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $roomAssets), [
+                                    'ma_phong' => (string) $roomCode,
+                                    'phong' => (string) $roomCode,
+                                    'so_luong_phong' => (string) $roomAssets->sum('quantity'),
+                                ]) : null,
+                                $table,
+                                $xpath
+                            );
                         }
                     } elseif ($roomTemplate) {
                         $buildings = $materialAssets->groupBy(fn ($asset) => $asset->classroom?->building?->name ?: 'Kho vật tư');
@@ -1448,22 +1567,37 @@ class InventoryReportTemplateController extends ModuleBaseController
                             $buildingNumber = $buildingNames->search($building) + 1;
                             $buildingLabel = in_array($type, ['position', 'using-position'], true) || $buildingCount > 1 ? $buildingNumber.'. '.$building : $building;
                             $buildingValues = $this->positionRowValues($fixedColumns, [null, $buildingLabel, null, null, $buildingAssets->sum('quantity')]);
-                            $this->setTemplateRow($xml, $roomTemplate->cloneNode(true), array_merge($buildingValues, $this->unitQuantities($buildingAssets, $unitColumns)), $table);
+                            $this->emitTemplateRow(
+                                $xml,
+                                $roomTemplate->cloneNode(true),
+                                array_merge($buildingValues, $this->unitQuantities($buildingAssets, $unitColumns)),
+                                $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $buildingAssets), [
+                                    'ma_phong' => (string) $buildingLabel,
+                                    'phong' => (string) $buildingLabel,
+                                    'so_luong_phong' => (string) $buildingAssets->sum('quantity'),
+                                ]) : null,
+                                $table,
+                                $xpath
+                            );
                             $rooms = $buildingAssets->groupBy(fn ($asset) => $asset->classroom?->id ?: 'warehouse');
                             foreach ($rooms as $roomAssets) {
                                 $roomAsset = $roomAssets->first();
                                 $room = $roomAsset->classroom;
                                 $roomName = $room ? ((string) ($room->code ?: $room->name)) : 'Kho vật tư';
-                                $roomValues = [
-                                    null,
-                                    $roomName,
-                                    null,
-                                    null,
-                                    $roomAssets->sum('quantity'),
-                                ];
                                 $roomRow = $roomTemplate->cloneNode(true);
                                 $this->rightAlignCell($xml, $roomRow, 1);
-                                $this->setTemplateRow($xml, $roomRow, array_merge($this->positionRowValues($fixedColumns, $roomValues), $this->unitQuantities($roomAssets, $unitColumns)), $table);
+                                $this->emitTemplateRow(
+                                    $xml,
+                                    $roomRow,
+                                    array_merge($this->positionRowValues($fixedColumns, [null, $roomName, null, null, $roomAssets->sum('quantity')]), $this->unitQuantities($roomAssets, $unitColumns)),
+                                    $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $roomAssets), [
+                                        'ma_phong' => (string) $roomName,
+                                        'phong' => (string) $roomName,
+                                        'so_luong_phong' => (string) $roomAssets->sum('quantity'),
+                                    ]) : null,
+                                    $table,
+                                    $xpath
+                                );
                             }
                         }
                     }
@@ -1471,13 +1605,22 @@ class InventoryReportTemplateController extends ModuleBaseController
             }
         }
 
-        $this->setTemplateRow($xml, $totalTemplate, array_merge($this->positionRowValues($fixedColumns, [null, 'TỔNG CỘNG', null, null, $assets->sum('quantity')]), $this->unitQuantities($assets, $unitColumns)), $table);
+        $this->emitTemplateRow(
+            $xml,
+            $totalTemplate,
+            array_merge($this->positionRowValues($fixedColumns, [null, 'TỔNG CỘNG', null, null, $assets->sum('quantity')]), $this->unitQuantities($assets, $unitColumns)),
+            $variableTemplate ? array_merge($this->positionUnitVars($unitColumns, $assets), ['tong_so_luong' => (string) $assets->sum('quantity')]) : null,
+            $table,
+            $xpath
+        );
         foreach ($xpath->query('//w:t') as $text) {
             if (str_contains($text->nodeValue, 'Vị trí quản lý sử dụng (chi tiết theo phòng)')) $text->nodeValue = '';
         }
         $this->replaceReportDate($xpath, $request);
         $this->replaceUnitReportTitle($xpath, $request);
         $this->replaceScalarTemplateValues($xpath, $request, $type);
+        // Không bao giờ in ${...} ra báo cáo (sau khi đã thay các biến ngày/tiêu đề).
+        $this->blankUnfilledVariables($xpath);
         $this->applyRequestedPaperSize($xml, $xpath, $request, 'landscape');
         $documentXml = $xml->saveXML();
         $zip->close();
@@ -1494,6 +1637,86 @@ class InventoryReportTemplateController extends ModuleBaseController
         $target->close();
 
         return response()->download($output, $filename)->deleteFileAfterSend(true);
+    }
+
+    /** Mẫu có biến ${...} trong ô: đổ theo tên biến thay vì theo vị trí cột. */
+    private function rowsUseVariables(\DOMXPath $xpath, \DOMNodeList $rows): bool
+    {
+        foreach ($rows as $row) {
+            foreach ($xpath->query('.//w:t', $row) as $node) {
+                if (str_contains((string) $node->nodeValue, '${')) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** Map ${don_vi_k}, ${don_vi_k_so_luong}, ${kho}, ${kho_so_luong} cho một nhóm dữ liệu. */
+    private function positionUnitVars($unitColumns, $assets): array
+    {
+        $quantities = $this->unitQuantities($assets, $unitColumns);
+        $vars = ['kho' => 'KHO'];
+        foreach ($unitColumns as $index => $unit) {
+            $number = $index + 1;
+            $vars['don_vi_'.$number] = $this->isWarehouseUnit($unit) ? 'KHO' : (string) ($unit->abbreviation ?: $unit->code ?: $unit->name);
+            $vars['don_vi_'.$number.'_so_luong'] = $quantities[$index] ?? '';
+            if ($this->isWarehouseUnit($unit)) {
+                $vars['kho_so_luong'] = $quantities[$index] ?? '';
+            }
+        }
+
+        return $vars;
+    }
+
+    /** Ghi một dòng: mẫu có biến thì thay theo tên, mẫu thường thì ghi theo vị trí. */
+    private function emitTemplateRow(\DOMDocument $xml, \DOMNode $row, array $values, ?array $vars, \DOMNode $table, ?\DOMXPath $xpath = null): void
+    {
+        if ($vars !== null) {
+            $this->setTemplateRowVars($xml, $row, $vars, $table, $xpath);
+
+            return;
+        }
+
+        $this->setTemplateRow($xml, $row, $values, $table, $xpath);
+    }
+
+    /** Thay ${ten_bien} trong từng ô theo tên; biến không có dữ liệu để trống. */
+    private function setTemplateRowVars(\DOMDocument $xml, \DOMNode $row, array $vars, \DOMNode $table, ?\DOMXPath $xpath = null): void
+    {
+        $xpath ??= self::xpathFor($xml);
+        foreach ($xpath->query('./w:tc', $row) as $cell) {
+            $nodes = $xpath->query('.//w:t', $cell);
+            if (! $nodes->length) {
+                continue;
+            }
+            $text = '';
+            foreach ($nodes as $node) {
+                $text .= $node->nodeValue;
+            }
+            if (! str_contains($text, '${')) {
+                continue;
+            }
+            $replaced = (string) preg_replace_callback('/\$\{([A-Za-z0-9_]+)\}/', fn ($match) => (string) ($vars[$match[1]] ?? ''), $text);
+            self::setXmlText($nodes->item(0), $replaced);
+            for ($i = 1; $i < $nodes->length; $i++) {
+                $nodes->item($i)->nodeValue = '';
+            }
+        }
+        $table->appendChild($row);
+    }
+
+    /** Bỏ các biến ${...} còn sót để báo cáo không in ra chữ của mẫu. */
+    private function blankUnfilledVariables(\DOMXPath $xpath): void
+    {
+        foreach ($xpath->query('//w:t') as $node) {
+            $value = (string) $node->nodeValue;
+            if (! str_contains($value, '${')) {
+                continue;
+            }
+            $node->nodeValue = (string) preg_replace('/\$\{[A-Za-z0-9_]+\}/', '', $value);
+        }
     }
 
     private function findTableRowContaining(\DOMXPath $xpath, \DOMNodeList $rows, string $needle): ?\DOMNode
@@ -1610,17 +1833,25 @@ class InventoryReportTemplateController extends ModuleBaseController
             }
 
             if ($replaced === $text) continue;
-            $nodes->item(0)->nodeValue = $replaced;
+            self::setXmlText($nodes->item(0), $replaced);
             for ($i = 1; $i < $nodes->length; $i++) {
                 $nodes->item($i)->nodeValue = '';
             }
         }
     }
 
-    private function setTemplateRow(\DOMDocument $xml, \DOMNode $row, array $values, \DOMNode $table): void
+    /** Bỏ các dòng bảng vẫn còn biến ${...} sau khi đổ dữ liệu (dòng mẫu thừa). */
+    private function removeUnfilledTemplateRows(\DOMXPath $xpath): void
     {
-        $xpath = new \DOMXPath($xml);
-        $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+        $rows = $xpath->query("//w:tr[descendant::w:t[contains(., '\${')]]");
+        foreach (iterator_to_array($rows) as $row) {
+            $row->parentNode?->removeChild($row);
+        }
+    }
+
+    private function setTemplateRow(\DOMDocument $xml, \DOMNode $row, array $values, \DOMNode $table, ?\DOMXPath $xpath = null): void
+    {
+        $xpath ??= self::xpathFor($xml);
         $cells = $xpath->query('./w:tc', $row);
         foreach ($cells as $index => $cell) {
             $textNodes = $xpath->query('.//w:t', $cell);
@@ -1628,7 +1859,7 @@ class InventoryReportTemplateController extends ModuleBaseController
             // Không in số 0 vào các ô số lượng của bất kỳ mẫu Word nào.
             $value = is_numeric($rawValue) && (float) $rawValue === 0.0 ? '' : (string) $rawValue;
             if ($textNodes->length) {
-                $textNodes->item(0)->nodeValue = $value;
+                self::setXmlText($textNodes->item(0), $value);
                 for ($i = 1; $i < $textNodes->length; $i++) {
                     $textNodes->item($i)->nodeValue = '';
                 }
@@ -1637,10 +1868,23 @@ class InventoryReportTemplateController extends ModuleBaseController
         $table->appendChild($row);
     }
 
-    private function boldRow(\DOMDocument $xml, \DOMNode $row): \DOMNode
+    /** Dùng lại một DOMXPath cho cả tài liệu: tạo mới mỗi dòng làm báo cáo lớn chậm hẳn. */
+    private static function xpathFor(\DOMDocument $xml): \DOMXPath
     {
-        $xpath = new \DOMXPath($xml);
-        $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+        static $cache = [];
+        $key = spl_object_id($xml);
+        if (! isset($cache[$key])) {
+            $xpath = new \DOMXPath($xml);
+            $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+            $cache[$key] = $xpath;
+        }
+
+        return $cache[$key];
+    }
+
+    private function boldRow(\DOMDocument $xml, \DOMNode $row, ?\DOMXPath $xpath = null): \DOMNode
+    {
+        $xpath ??= self::xpathFor($xml);
         foreach ($xpath->query('.//w:rPr', $row) as $properties) {
             if (!$xpath->query('./w:b', $properties)->length) $properties->appendChild($xml->createElement('w:b'));
         }
@@ -1649,6 +1893,17 @@ class InventoryReportTemplateController extends ModuleBaseController
 
     private function unitQuantities($assets, $units): array
     {
+        // Cộng một lần theo đơn vị rồi tra cứu O(1); trước đây mỗi cột đơn vị lại
+        // filter toàn bộ nhóm nên báo cáo nhiều đơn vị bị chậm theo cấp số nhân.
+        $totals = [];
+        $totalQuantity = 0;
+        foreach ($assets as $asset) {
+            $quantity = (int) ($asset->quantity ?? 0);
+            $totalQuantity += $quantity;
+            $key = (int) ($asset->classroom?->managing_unit_id ?: $asset->holding_unit_id);
+            $totals[$key] = ($totals[$key] ?? 0) + $quantity;
+        }
+
         $values = [];
         $allocated = 0;
         foreach ($units as $unit) {
@@ -1658,13 +1913,13 @@ class InventoryReportTemplateController extends ModuleBaseController
             }
 
             if ($this->isWarehouseUnit($unit)) {
-                $quantity = max(0, (int) $assets->sum('quantity') - $allocated);
+                $quantity = max(0, $totalQuantity - $allocated);
                 $values[] = $quantity > 0 ? $quantity : '';
                 continue;
             }
 
-            $quantity = $assets->filter(fn ($asset) => (int) ($asset->classroom?->managing_unit_id ?: $asset->holding_unit_id) === (int) $unit->id)->sum('quantity');
-            $allocated += (int) $quantity;
+            $quantity = $totals[(int) $unit->id] ?? 0;
+            $allocated += $quantity;
             $values[] = $quantity > 0 ? $quantity : '';
         }
         return $values;
@@ -1775,7 +2030,7 @@ class InventoryReportTemplateController extends ModuleBaseController
             $unit = $units[$index - $fixedColumns] ?? null;
             $texts = $xpath->query('.//w:t', $cell);
             if ($texts->length) {
-                $texts->item(0)->nodeValue = $unit ? ($unit->abbreviation ?: $unit->code ?: $unit->name) : '';
+                self::setXmlText($texts->item(0), $unit ? ($unit->abbreviation ?: $unit->code ?: $unit->name) : '');
                 for ($i = 1; $i < $texts->length; $i++) $texts->item($i)->nodeValue = '';
             }
         }
@@ -1962,7 +2217,7 @@ class InventoryReportTemplateController extends ModuleBaseController
             : 'Số liệu đến ngày '.$to;
         foreach ($xpath->query('//w:t') as $text) {
             if (str_contains((string) $text->nodeValue, 'Số liệu')) {
-                $text->nodeValue = preg_replace('/Số liệu.*$/u', $label, (string) $text->nodeValue);
+                self::setXmlText($text, (string) preg_replace('/Số liệu.*$/u', $label, (string) $text->nodeValue));
             }
         }
     }
@@ -1974,7 +2229,7 @@ class InventoryReportTemplateController extends ModuleBaseController
         if (!$unit) return;
         foreach ($xpath->query('//w:t') as $text) {
             if (str_contains((string) $text->nodeValue, 'Vị trí quản lý sử dụng')) {
-                $text->nodeValue = 'Vị trí quản lý sử dụng (phòng: '.$unit->name.')';
+                self::setXmlText($text, 'Vị trí quản lý sử dụng (phòng: '.$unit->name.')');
             }
         }
     }
@@ -1989,11 +2244,11 @@ class InventoryReportTemplateController extends ModuleBaseController
                     $text->nodeValue = '';
                     continue;
                 }
-                $text->nodeValue = preg_replace(
+                self::setXmlText($text, (string) preg_replace(
                     '/Tổng số lượng:\s*[^;]+;\s*số dòng:\s*\d+\.?/u',
                     'Tổng số lượng: '.$quantity.'; số dòng: '.$count.'.',
                     (string) $text->nodeValue
-                );
+                ));
             }
         }
     }
@@ -2002,7 +2257,7 @@ class InventoryReportTemplateController extends ModuleBaseController
     {
         foreach ($xpath->query('//w:t') as $text) {
             if (str_contains((string) $text->nodeValue, 'Tổng số giao dịch:')) {
-                $text->nodeValue = 'Tổng số giao dịch: '.$rowsData->count().'.';
+                self::setXmlText($text, 'Tổng số giao dịch: '.$rowsData->count().'.');
             }
         }
     }
@@ -2038,7 +2293,7 @@ class InventoryReportTemplateController extends ModuleBaseController
             elseif (trim($value) === '- phòng đích;') $replacement = '- '.$receiverUnit.';';
             elseif (trim($value) === '- Phòng Hành chính;') $replacement = '- '.$callingUnit.';';
             elseif (str_starts_with(trim($value), 'Đại úy Test') || str_starts_with(trim($value), 'Người thực hiện:')) $replacement = $transfer->signer ?: '';
-            if ($replacement !== null) $text->nodeValue = $replacement;
+            if ($replacement !== null) self::setXmlText($text, (string) $replacement);
         }
     }
 
@@ -2049,7 +2304,7 @@ class InventoryReportTemplateController extends ModuleBaseController
         foreach ($xpath->query('//w:t') as $text) {
             $value = (string) $text->nodeValue;
             if (str_contains($value, 'Tổng hợp:')) {
-                $text->nodeValue = 'Tổng hợp: SL ổn định '.$stable->sum('quantity').' ('.$stable->count().' dòng); SL hư hại '.$broken->sum('quantity').' ('.$broken->count().' dòng).';
+                self::setXmlText($text, 'Tổng hợp: SL ổn định '.$stable->sum('quantity').' ('.$stable->count().' dòng); SL hư hại '.$broken->sum('quantity').' ('.$broken->count().' dòng).');
             }
         }
         $summaryNodes = $xpath->query('//w:t[contains(., "Tổng số lượng:")]');
@@ -2059,7 +2314,7 @@ class InventoryReportTemplateController extends ModuleBaseController
                 $text->nodeValue = '';
                 continue;
             }
-            $text->nodeValue = 'Tổng số lượng: '.$rows->sum('quantity').'; số dòng: '.$rows->count().'.';
+            self::setXmlText($text, 'Tổng số lượng: '.$rows->sum('quantity').'; số dòng: '.$rows->count().'.');
         }
     }
 

@@ -9,6 +9,34 @@
 @include('partials.module-menu', ['module' => 'scientific-research'])
 @include('scientific-research::partials.ui-style')
 
+<style>
+    .sr-page .sr-topic-filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto; gap:12px; align-items:end; padding:16px; border:1px solid #e5dfe8; border-radius:12px; background:#faf7fb; }
+    .sr-topic-filters label { display:grid; gap:6px; min-width:0; font-size:13px; font-weight:600; color:#605365; }
+    .sr-topic-filters input, .sr-topic-filters select { width:100%; min-width:0; min-height:44px; background:#fff; font-weight:400; }
+    .sr-page .sr-topic-filters .sr-action { min-height:44px; padding:10px 18px; border:0; border-radius:10px; background:#765674; color:#fff; white-space:nowrap; }
+    .sr-page .sr-topic-table { width:100%; min-width:1100px; table-layout:fixed; }
+    .sr-topic-table th:nth-child(1) { width:14%; }
+    .sr-topic-table th:nth-child(2) { width:23%; }
+    .sr-topic-table th:nth-child(3) { width:24%; }
+    .sr-topic-table th:nth-child(4) { width:13%; }
+    .sr-topic-table th:nth-child(5) { width:10%; }
+    .sr-topic-table th:nth-child(6) { width:16%; }
+    .sr-page .sr-topic-table thead { background:#f1ecf2; color:#605365; }
+    .sr-topic-table th { font-size:12px; font-weight:600; text-transform:none; }
+    .sr-topic-table td { vertical-align:middle; overflow-wrap:anywhere; line-height:1.6; }
+    .sr-topic-table td:nth-child(2) { color:#746b79; font-size:12px; }
+    .sr-topic-table td:nth-child(3) { font-weight:600; color:#302735; }
+    .sr-topic-dates span { display:block; white-space:nowrap; font-size:12px; }
+    .sr-topic-dates small { color:#817588; }
+    .sr-page .sr-topic-table .sr-actions-cell { min-width:0; }
+    .sr-topic-table .sr-table-actions { display:flex; flex-wrap:wrap; min-width:0; gap:6px; justify-content:center; }
+    .sr-page .sr-topic-table .sr-action { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px; padding:8px 10px; border-radius:8px; font-size:12px; white-space:nowrap; }
+    .sr-topic-table a.sr-action { border:1px solid #dfd2e1; background:#f5eff6; color:#624960; }
+    .sr-topic-table .sr-badge { display:inline-flex; padding:5px 9px; border-radius:8px; background:#f1ecf4; color:#624960; font-size:12px; line-height:1.5; }
+    .sr-topic-filters :is(input,select,button):focus-visible, .sr-topic-table :is(a,button):focus-visible { outline:2px solid #765674; outline-offset:3px; }
+    @media(max-width:1023px) { .sr-page .sr-topic-filters { grid-template-columns:1fr 1fr; } }
+    @media(max-width:639px) { .sr-page .sr-topic-filters { grid-template-columns:1fr; padding:12px; } }
+</style>
 <div class="sr-page">
 @if(session('success'))
     <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{{ session('success') }}</div>
@@ -41,28 +69,28 @@
                         : 'Hồ sơ đi qua chỉ huy đơn vị, sau đó chuyển Ban Khoa học Quân sự tiếp nhận và thẩm định.' }}
                 </p>
             </div>
-            @if(request('review_queue') !== '1')
+            @if(request('review_queue') !== '1' && \App\Support\PermissionCheck::userCan('scientific-research.registrations.create'))
                 <a href="{{ route('scientific-research.registrations.create') }}" class="sr-action bg-blue-600 px-4 py-2 text-white"><i class="bi bi-plus-lg"></i> Đăng ký</a>
             @endif
         </div>
-        <form method="GET" action="{{ request()->routeIs('scientific-research.registrations.review') ? route('scientific-research.registrations.review') : route('scientific-research.registrations.index') }}" class="sr-toolbar mb-4 grid gap-3 p-3 md:grid-cols-4">
+        <form method="GET" action="{{ request()->routeIs('scientific-research.registrations.review') ? route('scientific-research.registrations.review') : route('scientific-research.registrations.index') }}" class="sr-toolbar sr-topic-filters mb-4 p-3">
             @if(request('review_queue') === '1')
                 <input type="hidden" name="review_queue" value="1">
             @endif
-            <input name="q" value="{{ request('q') }}" placeholder="Tìm mã, tên đề tài, chủ nhiệm" class="rounded-lg border px-3 py-2.5 md:col-span-2">
-            <select name="status" class="rounded-lg border px-3 py-2.5">
+            <label>Tìm kiếm<input name="q" value="{{ request('q') }}" placeholder="Tìm mã, tên đề tài, chủ nhiệm" class="rounded-lg border px-3 py-2.5"></label>
+            <label>Trạng thái<select name="status" class="rounded-lg border px-3 py-2.5">
                 <option value="">Tất cả trạng thái</option>
                 @foreach($statuses as $status => $label)
                     <option value="{{ $status }}" @selected(request('status') === $status)>{{ $label }}</option>
                 @endforeach
-            </select>
-            <select name="category_id" class="rounded-lg border px-3 py-2.5">
+            </select></label>
+            <label>Danh mục<select name="category_id" class="rounded-lg border px-3 py-2.5">
                 <option value="">Tất cả danh mục</option>
                 @foreach($categories as $category)
                     <option value="{{ $category->id }}" @selected((string) request('category_id') === (string) $category->id)>{{ $category->code }} — {{ $category->name }}</option>
                 @endforeach
-            </select>
-            <button class="sr-action bg-slate-900 px-4 py-2.5 text-white md:col-span-4"><i class="bi bi-funnel"></i> Lọc danh sách</button>
+            </select></label>
+            <button class="sr-action bg-slate-900 px-4 py-2.5 text-white"><i class="bi bi-funnel"></i> Lọc danh sách</button>
         </form>
         @if(request('review_queue') === '1')
             <div class="grid gap-3">
@@ -94,17 +122,17 @@
             </div>
         @else
             <div class="overflow-x-auto">
-                <table class="w-full min-w-[1100px] text-left text-sm">
+                <table class="sr-topic-table text-left text-sm">
                     <thead class="bg-slate-50 text-xs uppercase text-slate-500">
                         <tr><th class="px-4 py-3">Chủ nhiệm đề tài</th><th class="px-4 py-3">Danh mục</th><th class="px-4 py-3">Tên đề tài / sản phẩm</th><th class="px-4 py-3">Thời gian</th><th class="px-4 py-3">Trạng thái</th><th class="sr-actions-cell px-4 py-3">Thao tác</th></tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         @forelse($registrations as $registration)
                             <tr>
-                                <td class="px-4 py-3 font-semibold text-slate-800">{{ $registration->user?->name }}</td>
+                                <td class="px-4 py-3 font-semibold text-slate-800">{{ $registration->user?->name ?: 'Chưa rõ chủ nhiệm' }}</td>
                                 <td class="px-4 py-3">{{ $registration->researchCategory?->code }} — {{ $registration->researchCategory?->name }}</td>
                                 <td class="px-4 py-3">{{ $registration->title }}</td>
-                                <td class="px-4 py-3">{{ $registration->start_date?->format('d/m/Y') ?: '—' }} → {{ $registration->end_date?->format('d/m/Y') ?: '—' }}</td>
+                                <td class="sr-topic-dates px-4 py-3"><span><small>Từ</small> {{ $registration->start_date?->format('d/m/Y') ?: '—' }}</span><span><small>Đến</small> {{ $registration->end_date?->format('d/m/Y') ?: '—' }}</span></td>
                                 <td class="px-4 py-3"><span class="sr-badge bg-blue-50 text-blue-700">{{ $statuses[$registration->status] ?? $registration->status }}</span></td>
                                 <td class="sr-actions-cell px-4 py-3">
                                     <div class="sr-table-actions">
@@ -131,8 +159,8 @@
         <h2 class="text-lg font-extrabold text-slate-900">Đợt đăng ký NCKH</h2>
         <p class="mt-2 text-sm text-slate-600">Quản lý các đợt mở đăng ký đề tài, thời hạn nhận hồ sơ, biểu mẫu và hướng dẫn nộp hồ sơ.</p>
         <div class="mt-4 grid gap-2">
-            <a href="{{ route('scientific-research.announcements.index') }}" class="sr-action bg-blue-600 px-4 py-2.5 text-white"><i class="bi bi-megaphone"></i> Quản lý đợt đăng ký</a>
-            <a href="{{ route('scientific-research.portal') }}" class="sr-action border border-slate-200 px-4 py-2.5 text-slate-700"><i class="bi bi-globe2"></i> Cổng thông tin</a>
+            @if(\App\Support\PermissionCheck::userCan('scientific-research.announcements.index'))<a href="{{ route('scientific-research.announcements.index') }}" class="sr-action bg-blue-600 px-4 py-2.5 text-white"><i class="bi bi-megaphone"></i> Quản lý đợt đăng ký</a>@endif
+            @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.portal', 'scientific-research.index']))<a href="{{ route('scientific-research.portal') }}" class="sr-action border border-slate-200 px-4 py-2.5 text-slate-700"><i class="bi bi-globe2"></i> Cổng thông tin</a>@endif
         </div>
     </section>
     @endif
@@ -141,7 +169,7 @@
 
 @if(in_array($section, ['dashboard', 'announcements'], true))
 <div class="mt-5 grid min-w-0 gap-5 xl:grid-cols-3">
-    @if($section === 'announcements')
+    @if($section === 'announcements' && \App\Support\PermissionCheck::userCan('scientific-research.announcements.create'))
         <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 class="text-lg font-extrabold text-slate-900">Tạo đợt đăng ký NCKH</h2>
             <form method="POST" action="{{ route('scientific-research.announcements.store') }}" enctype="multipart/form-data" class="mt-4 grid gap-3">
@@ -169,8 +197,10 @@
                 </div>
                 @if($announcement->content)<p class="mt-3 text-sm text-slate-600">{{ $announcement->content }}</p>@endif
                 @if($announcement->template_path)<a href="{{ asset('storage/'.$announcement->template_path) }}" class="mt-3 inline-block text-sm font-bold text-blue-700">Tải biểu mẫu: {{ $announcement->template_name }}</a>@endif
+                @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.announcements.edit', 'scientific-research.announcements.delete']))
                 <details class="mt-3 rounded-lg bg-slate-50 p-3">
                     <summary class="cursor-pointer text-sm font-bold text-slate-700">Cập nhật đợt đăng ký</summary>
+                    @if(\App\Support\PermissionCheck::userCan('scientific-research.announcements.edit'))
                     <form method="POST" action="{{ route('scientific-research.announcements.update', $announcement) }}" enctype="multipart/form-data" class="mt-3 grid gap-2">
                         @csrf @method('PATCH')
                         <input name="title" value="{{ $announcement->title }}" required class="rounded border px-3 py-2 text-sm">
@@ -180,11 +210,15 @@
                         <input name="template" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt" class="rounded border px-3 py-2 text-sm">
                         <button class="rounded bg-slate-900 px-3 py-2 text-sm font-bold text-white">Lưu cập nhật</button>
                     </form>
+                    @endif
+                    @if(\App\Support\PermissionCheck::userCan('scientific-research.announcements.delete'))
                     <form method="POST" action="{{ route('scientific-research.announcements.destroy', $announcement) }}" onsubmit="return confirm('Xóa đợt đăng ký này?')" class="mt-2">
                         @csrf @method('DELETE')
                         <button class="text-sm font-bold text-rose-700">Xóa đợt đăng ký</button>
                     </form>
+                    @endif
                 </details>
+                @endif
             </article>
         @empty
             <p class="text-sm text-slate-500">Chưa có đợt đăng ký NCKH.</p>
@@ -202,8 +236,8 @@
 <section class="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <h2 class="mb-4 text-lg font-extrabold text-slate-900">Kết quả nghiên cứu khoa học</h2>
     <div class="overflow-x-auto">
-        <table class="w-full min-w-[900px] text-left text-sm">
-            <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Đề tài</th><th class="px-4 py-3">Người thực hiện</th><th class="px-4 py-3">Danh mục</th><th class="px-4 py-3">Năm</th><th class="px-4 py-3">Ngày hoàn thành</th><th class="px-4 py-3">Trạng thái</th><th class="px-4 py-3"></th></tr></thead>
+        <table class="w-full min-w-[1120px] text-left text-sm">
+            <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="min-w-[300px] px-4 py-3">Đề tài</th><th class="min-w-[150px] px-4 py-3">Người thực hiện</th><th class="min-w-[220px] px-4 py-3">Danh mục</th><th class="px-4 py-3">Năm</th><th class="min-w-[115px] px-4 py-3">Ngày hoàn thành</th><th class="min-w-[195px] px-4 py-3">Trạng thái</th><th class="min-w-[130px] px-4 py-3">Xử lý</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse($results as $result)
                     <tr>
@@ -212,24 +246,9 @@
                         <td class="px-4 py-3">{{ $result->registration?->researchCategory?->code }} — {{ $result->registration?->researchCategory?->name }}</td>
                         <td class="px-4 py-3">{{ $result->implementation_year }}</td>
                         <td class="px-4 py-3">{{ $result->completed_on?->format('d/m/Y') ?: '—' }}</td>
-                        <td class="px-4 py-3"><span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{{ $result->status }}</span></td>
+                        <td class="px-4 py-3"><span class="inline-block rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-900">{{ \Modules\ScientificResearch\Models\ScientificResearchResult::statusLabels()[$result->status] ?? $result->status }}</span></td>
                         <td class="px-4 py-3 text-right">
-                            <details class="inline-block text-left">
-                                <summary class="cursor-pointer font-bold text-blue-700">Xử lý</summary>
-                                <form method="POST" action="{{ route('scientific-research.results.update', $result) }}" class="mt-2 grid w-72 gap-2 rounded-lg border bg-white p-3 shadow">
-                                    @csrf @method('PATCH')
-                                    <input name="completed_on" type="date" value="{{ $result->completed_on?->format('Y-m-d') }}" class="rounded border px-2 py-2 text-sm">
-                                    <input name="implementation_year" type="number" min="2000" max="2200" value="{{ $result->implementation_year }}" required class="rounded border px-2 py-2 text-sm">
-                                    <select name="status" class="rounded border px-2 py-2 text-sm"><option value="SUBMITTED" @selected($result->status === 'SUBMITTED')>Đã nộp</option><option value="ACCEPTED" @selected($result->status === 'ACCEPTED')>Đã nghiệm thu</option><option value="NEEDS_REVISION" @selected($result->status === 'NEEDS_REVISION')>Cần bổ sung</option><option value="REJECTED" @selected($result->status === 'REJECTED')>Từ chối</option></select>
-                                    <textarea name="summary" rows="2" class="rounded border px-2 py-2 text-sm">{{ $result->summary }}</textarea>
-                                    <input name="review_note" value="{{ $result->review_note }}" placeholder="Ghi chú" class="rounded border px-2 py-2 text-sm">
-                                    <button class="rounded bg-slate-900 px-3 py-2 text-sm font-bold text-white">Lưu</button>
-                                </form>
-                                <form method="POST" action="{{ route('scientific-research.results.destroy', $result) }}" onsubmit="return confirm('Xóa kết quả này?')" class="mt-1">
-                                    @csrf @method('DELETE')
-                                    <button class="text-sm font-bold text-rose-700">Xóa</button>
-                                </form>
-                            </details>
+                            <a href="{{ route('scientific-research.registrations.show', $result->registration_id) }}" class="inline-block whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 font-bold text-blue-800">Xem hồ sơ và xử lý</a>
                         </td>
                     </tr>
                 @empty
@@ -287,6 +306,7 @@
                         $staffUser = $row['user'];
                         $profile = $staffProfilesByUser->get($staffUser->id);
                     @endphp
+                    @if(\App\Support\PermissionCheck::userCan($profile ? 'scientific-research.staff.edit' : 'scientific-research.staff.create'))
                     <form method="POST" action="{{ $profile ? route('scientific-research.staff.update', $profile) : route('scientific-research.staff.store') }}" class="rounded-xl border bg-white p-4 shadow-sm">
                         @csrf
                         @if($profile) @method('PATCH') @endif
@@ -303,6 +323,7 @@
                         </div>
                         <button class="mt-3 rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white">Lưu thông tin cán bộ</button>
                     </form>
+                    @endif
                 @endforeach
             </div>
         @else
@@ -316,7 +337,7 @@
                             <p class="font-extrabold text-slate-900">{{ $item->full_name }}</p>
                             <p class="mt-1 text-sm text-slate-500">{{ $item->unit_name ?: 'Chưa có đơn vị' }} · {{ $item->degree ?: 'Chưa có trình độ' }}</p>
                         </div>
-                        <button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-staff-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>
+                        @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.staff.edit', 'scientific-research.staff.delete']))<button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-staff-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>@endif
                     </div>
                     <div class="mt-3 grid gap-2 sm:grid-cols-2">
                         <div class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
@@ -333,11 +354,13 @@
                             <span class="font-semibold">Thành tích khoa học:</span> {{ $item->scientific_achievements }}
                         </div>
                     @endif
+                    @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.staff.edit', 'scientific-research.staff.delete']))
                     <div id="sr-staff-setup-{{ $item->id }}" class="mt-3 hidden rounded-lg border border-amber-200 bg-amber-50/40 p-3">
                         <div class="mb-3 flex items-center justify-between gap-2">
                             <p class="text-sm font-extrabold text-slate-900">Cập nhật thông tin cán bộ NCKH</p>
                             <button type="button" class="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-600" onclick="this.closest('[id^=sr-staff-setup-]').classList.add('hidden')">Thu gọn</button>
                         </div>
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.staff.edit'))
                         <form method="POST" action="{{ route('scientific-research.staff.update', $item) }}" class="grid gap-2 md:grid-cols-2">
                             @csrf @method('PATCH')
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Cán bộ/thành viên trong hệ thống
@@ -357,8 +380,12 @@
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Thành tích khoa học<textarea name="scientific_achievements" rows="2" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm">{{ $item->scientific_achievements }}</textarea></label>
                             <button class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white md:col-span-2">Lưu hồ sơ</button>
                         </form>
+                        @endif
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.staff.delete'))
                         <form method="POST" action="{{ route('scientific-research.staff.destroy', $item) }}" onsubmit="return confirm('Xóa hồ sơ cán bộ này?')" class="mt-2">@csrf @method('DELETE')<button class="text-sm font-bold text-rose-700">Xóa hồ sơ</button></form>
+                        @endif
                     </div>
+                    @endif
                 </article>
             @empty
                 <div class="rounded-xl border bg-white px-4 py-8 text-center text-slate-500">Chưa có thông tin cán bộ NCKH.</div>
@@ -598,7 +625,7 @@
                         </div>
                         <div class="flex flex-wrap items-start gap-2 {{ $canManagePlan ? 'lg:w-40 lg:flex-col' : '' }}">
                             <button type="button" class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700" onclick="document.getElementById('sr-plan-detail-{{ $item->id }}').classList.toggle('hidden')">Chi tiết</button>
-                            @if(\App\Support\PermissionCheck::can(auth()->user(), 'scientific-research.plans.edit'))
+                            @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.plans.edit', 'scientific-research.plans.delete']))
                                 <button type="button" class="inline-flex items-center rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-plan-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>
                             @endif
                         </div>
@@ -718,7 +745,7 @@
                                     @endif
                                 </div>
                             </div>
-                            @if(\App\Support\PermissionCheck::can(auth()->user(), 'scientific-research.plans.edit'))
+                            @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.plans.edit', 'scientific-research.plans.delete']))
                             <div id="sr-plan-setup-{{ $item->id }}" class="mt-4 hidden rounded-xl border border-amber-200 bg-amber-50/40 p-4 text-left">
                                 <div>
                                     <div class="mb-4 flex items-start justify-between gap-3 border-b pb-3">
@@ -728,6 +755,7 @@
                                         </div>
                                         <button type="button" class="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-600" onclick="this.closest('[id^=sr-plan-setup-]').classList.add('hidden')">Thu gọn</button>
                                     </div>
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.plans.edit'))
                         <form method="POST" action="{{ route('scientific-research.plans.update', $item) }}" class="grid gap-4">
                             @csrf @method('PATCH')
                             <div class="rounded-xl border bg-slate-50 p-3">
@@ -779,7 +807,10 @@
                             </div>
                             <button class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white">Lưu kế hoạch</button>
                         </form>
+                        @endif
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.plans.delete'))
                         <form method="POST" action="{{ route('scientific-research.plans.destroy', $item) }}" onsubmit="return confirm('Xóa kế hoạch này?')" class="mt-2">@csrf @method('DELETE')<button class="text-sm font-bold text-rose-700">Xóa kế hoạch</button></form>
+                        @endif
                                 </div>
                             </div>
                             @endif
@@ -851,9 +882,10 @@
         </script>
     @elseif($section === 'councils')
         <h2 class="mb-4 text-lg font-extrabold text-slate-900">Quản lý hội đồng khoa học</h2>
+        @if(\App\Support\PermissionCheck::userCan('scientific-research.councils.create'))
         <form method="POST" action="{{ route('scientific-research.councils.store') }}" class="mb-5 grid gap-3 md:grid-cols-4">@csrf
             <input name="name" required placeholder="Tên hội đồng" class="rounded-lg border px-3 py-2.5 md:col-span-2">
-            <select name="registration_id" class="rounded-lg border px-3 py-2.5"><option value="">Chọn đề tài</option>@foreach($allRegistrations as $registration)<option value="{{ $registration->id }}">{{ $registration->project_code }} — {{ $registration->title }}</option>@endforeach</select>
+            <select name="registration_id" class="rounded-lg border px-3 py-2.5"><option value="">Chọn đề tài</option>@foreach($allRegistrations as $registration)<option value="{{ $registration->id }}" @selected((int) old('registration_id', request('registration_id')) === (int) $registration->id)>{{ $registration->project_code }} — {{ $registration->title }}</option>@endforeach</select>
             <select name="type" class="rounded-lg border px-3 py-2.5"><option value="APPRAISAL">Thẩm định</option><option value="ACCEPTANCE">Nghiệm thu</option><option value="ADVISORY">Tư vấn</option></select>
             <input name="meeting_at" type="datetime-local" class="rounded-lg border px-3 py-2.5"><input name="location" placeholder="Địa điểm" class="rounded-lg border px-3 py-2.5">
             <select name="status" class="rounded-lg border px-3 py-2.5"><option value="PLANNED">Dự kiến</option><option value="COMPLETED">Hoàn thành</option><option value="CANCELLED">Hủy</option></select>
@@ -861,6 +893,7 @@
             <textarea name="conclusion" rows="2" placeholder="Kết luận" class="rounded-lg border px-3 py-2.5 md:col-span-4"></textarea>
             <button class="rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white md:col-span-4">Lưu hội đồng</button>
         </form>
+        @endif
         @php
             $councilTypeLabels = [
                 'APPRAISAL' => 'Thẩm định',
@@ -881,7 +914,7 @@
                             <p class="font-bold text-slate-900">{{ $item->name }}</p>
                             <p class="mt-1 text-sm text-slate-700">{{ $item->registration?->title ?: 'Chưa gắn đề tài' }}</p>
                         </div>
-                        <button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-council-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>
+                        @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.councils.edit', 'scientific-research.councils.delete']))<button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-council-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>@endif
                     </div>
                     <div class="mt-3 grid gap-2 sm:grid-cols-2">
                         <div class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
@@ -915,11 +948,12 @@
                         <p class="text-xs font-bold uppercase text-slate-500">Thành viên hội đồng</p>
                         <div class="mt-2 space-y-1">
                             @forelse($item->members as $member)
-                                <div class="flex items-center justify-between gap-2 text-sm"><p><b>{{ $member->full_name }}</b> · {{ $member->role ?: 'Thành viên' }} @if($member->score !== null) · {{ $member->score }} điểm @endif</p><form method="POST" action="{{ route('scientific-research.councils.members.destroy', $member) }}" onsubmit="return confirm('Xóa thành viên hội đồng này?')">@csrf @method('DELETE')<button class="font-bold text-rose-700">Xóa</button></form></div>
+                                <div class="flex items-center justify-between gap-2 text-sm"><p><b>{{ $member->full_name }}</b> · {{ $member->role ?: 'Thành viên' }} @if($member->score !== null) · {{ $member->score }} điểm @endif</p>@if(\App\Support\PermissionCheck::userCan('scientific-research.councils.delete'))<form method="POST" action="{{ route('scientific-research.councils.members.destroy', $member) }}" onsubmit="return confirm('Xóa thành viên hội đồng này?')">@csrf @method('DELETE')<button class="font-bold text-rose-700">Xóa</button></form>@endif</div>
                             @empty
                                 <p class="text-sm text-slate-500">Chưa có thành viên.</p>
                             @endforelse
                         </div>
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.councils.create'))
                         <form method="POST" action="{{ route('scientific-research.councils.members.store', $item) }}" class="mt-3 grid gap-2 md:grid-cols-2">
                             @csrf
                             <input name="full_name" required placeholder="Họ tên" class="rounded border px-2 py-2 text-sm">
@@ -928,12 +962,15 @@
                             <input name="comment" placeholder="Nhận xét" class="rounded border px-2 py-2 text-sm">
                             <button class="rounded bg-slate-900 px-3 py-2 text-sm font-bold text-white md:col-span-2">Thêm thành viên</button>
                         </form>
+                        @endif
                     </div>
+                    @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.councils.edit', 'scientific-research.councils.delete']))
                     <div id="sr-council-setup-{{ $item->id }}" class="mt-3 hidden rounded-lg border border-amber-200 bg-amber-50/40 p-3">
                         <div class="mb-3 flex items-center justify-between gap-2">
                             <p class="text-sm font-extrabold text-slate-900">Thiết lập hội đồng</p>
                             <button type="button" class="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-600" onclick="this.closest('[id^=sr-council-setup-]').classList.add('hidden')">Thu gọn</button>
                         </div>
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.councils.edit'))
                         <form method="POST" action="{{ route('scientific-research.councils.update', $item) }}" class="grid gap-2 md:grid-cols-2">
                             @csrf @method('PATCH')
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Tên hội đồng<input name="name" value="{{ $item->name }}" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
@@ -946,11 +983,15 @@
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Kết luận<textarea name="conclusion" rows="2" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm">{{ $item->conclusion }}</textarea></label>
                             <button class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white md:col-span-2">Lưu hội đồng</button>
                         </form>
+                        @endif
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.councils.delete'))
                         <form method="POST" action="{{ route('scientific-research.councils.destroy', $item) }}" onsubmit="return confirm('Xóa hội đồng này?')" class="mt-2">
                             @csrf @method('DELETE')
                             <button class="text-sm font-bold text-rose-700">Xóa hội đồng</button>
                         </form>
+                        @endif
                     </div>
+                    @endif
                 </div>
             @empty
                 <p class="text-sm text-slate-500">Chưa có hội đồng.</p>
@@ -1067,6 +1108,7 @@
             <p class="text-xs font-bold uppercase text-blue-700">{{ $selectedFundingYear !== '' ? 'Tổng chi phí năm '.$selectedFundingYear : 'Tổng chi phí' }}</p>
             <p class="mt-1 text-2xl font-extrabold text-slate-900">{{ number_format((float) $fundingSettlementTotal, 0, ',', '.') }}</p>
         </div>
+        @if(\App\Support\PermissionCheck::userCan('scientific-research.funding.create'))
         <div class="mb-5 rounded-xl border bg-white p-4">
             <button type="button" class="rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white" onclick="document.getElementById('sr-funding-global-create').classList.toggle('hidden')"><i class="bi bi-plus-lg"></i> Thêm khoản cho đề tài khác</button>
             <div id="sr-funding-global-create" class="mt-4 hidden">
@@ -1102,6 +1144,7 @@
         </form>
             </div>
         </div>
+        @endif
         <div class="mb-5 rounded-xl border bg-white p-4">
             <h3 class="font-extrabold text-slate-900">Bảng kinh phí theo đề tài</h3>
             <p class="mt-1 text-sm text-slate-500">Mỗi đề tài hiển thị một dòng; mở chi tiết để xem, thêm, sửa hoặc xóa các khoản chi phát sinh của đề tài đó.</p>
@@ -1157,7 +1200,7 @@
                                                 </div>
                                             @endforeach
                                         </div>
-                                        @if($registration)
+                                        @if($registration && \App\Support\PermissionCheck::userCan('scientific-research.funding.create'))
                                             <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
                                                 <p class="text-sm font-extrabold text-slate-900">Cập nhật kinh phí của đề tài</p>
                                                 <div class="mt-2 grid gap-2 md:grid-cols-5">
@@ -1188,7 +1231,8 @@
                                                     <button class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white md:col-span-5">Lưu cập nhật kinh phí</button>
                                                 </form>
                                             </div>
-                                        @endif                                        <div class="overflow-x-auto rounded-lg border border-blue-100 bg-white">
+                                        @endif
+                                        <div class="overflow-x-auto rounded-lg border border-blue-100 bg-white">
                                             <table class="w-full min-w-[900px] text-sm">
                                                 <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
                                                     <tr><th class="px-3 py-2">Ngày</th><th class="px-3 py-2">Khoản</th><th class="px-3 py-2">Loại</th><th class="px-3 py-2 text-right">Số tiền</th><th class="px-3 py-2">Ghi chú</th><th class="px-3 py-2">Thao tác</th></tr>
@@ -1203,11 +1247,14 @@
                                                             <td class="px-3 py-2 text-slate-600">{{ $projectFunding->note ?: '—' }}</td>
                                                             <td class="px-3 py-2">
                                                                 <div class="flex flex-wrap gap-2">
-                                                                    <button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-funding-edit-{{ $projectFunding->id }}').classList.toggle('hidden')">Sửa</button>
+                                                                    @if(\App\Support\PermissionCheck::userCan('scientific-research.funding.edit'))<button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-funding-edit-{{ $projectFunding->id }}').classList.toggle('hidden')">Sửa</button>@endif
+                                                                    @if(\App\Support\PermissionCheck::userCan('scientific-research.funding.delete'))
                                                                     <form method="POST" action="{{ route('scientific-research.funding.destroy', $projectFunding) }}" onsubmit="return confirm('Xóa khoản kinh phí này?')">@csrf @method('DELETE')<button class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700">Xóa</button></form>
+                                                                    @endif
                                                                 </div>
                                                             </td>
                                                         </tr>
+                                                        @if(\App\Support\PermissionCheck::userCan('scientific-research.funding.edit'))
                                                         <tr id="sr-funding-edit-{{ $projectFunding->id }}" class="hidden bg-amber-50/40">
                                                             <td colspan="6" class="px-3 py-3">
                                                                 <form method="POST" action="{{ route('scientific-research.funding.update', $projectFunding) }}" class="grid gap-2 md:grid-cols-4">
@@ -1223,6 +1270,7 @@
                                                                 </form>
                                                             </td>
                                                         </tr>
+                                                        @endif
                                                     @empty
                                                         <tr><td colspan="6" class="px-3 py-6 text-center text-slate-500">Chưa có khoản đã chi/phát sinh hoặc đã thanh toán của đề tài.</td></tr>
                                                     @endforelse
@@ -1328,6 +1376,7 @@
             <span>3. Ghi tác giả/công bố</span>
             <span>4. Phục vụ báo cáo</span>
         </div>
+        @if(\App\Support\PermissionCheck::userCan('scientific-research.products.create'))
         <form method="POST" action="{{ route('scientific-research.products.store') }}" class="mb-5 grid gap-3 md:grid-cols-4">@csrf
             <label class="text-sm font-semibold text-slate-700 md:col-span-2">Đề tài <span class="text-rose-500">*</span>
                 <select name="registration_id" required id="sr-product-registration" class="mt-1 w-full rounded-lg border px-3 py-2.5">
@@ -1341,7 +1390,7 @@
                 <select name="type" class="mt-1 w-full rounded-lg border px-3 py-2.5"><option value="ARTICLE">Bài báo</option><option value="TEXTBOOK">Giáo trình/tài liệu</option><option value="INITIATIVE">Sáng kiến</option><option value="MODEL">Mô hình/sản phẩm</option><option value="WORK">Công trình</option><option value="OTHER">Khác</option></select>
             </label>
             <label class="text-sm font-semibold text-slate-700">Trạng thái
-                <select name="status" class="mt-1 w-full rounded-lg border px-3 py-2.5"><option value="RECORDED">Ghi nhận</option><option value="PUBLISHED">Đã công bố</option><option value="ACCEPTED">Đã nghiệm thu</option></select>
+                <select name="status" class="mt-1 w-full rounded-lg border px-3 py-2.5"><option value="RECORDED">Ghi nhận</option><option value="PUBLISHED">Đã công bố</option>@if(\App\Support\PermissionCheck::userCan('scientific-research.results.approve'))<option value="ACCEPTED">Đã nghiệm thu</option>@endif</select>
             </label>
             <div id="sr-product-registration-info" class="hidden rounded-lg border border-blue-100 bg-blue-50/50 p-3 text-sm md:col-span-4"></div>
             <label class="text-sm font-semibold text-slate-700 md:col-span-2">Tên sản phẩm đầu ra <span class="text-rose-500">*</span>
@@ -1361,15 +1410,17 @@
             </label>
             <button class="rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white md:col-span-4"><i class="bi bi-journal-check"></i> Ghi nhận sản phẩm đầu ra</button>
         </form>
+        @endif
         <div class="grid gap-3">
             @forelse($products as $item)
+                @php $canEditProduct = \App\Support\PermissionCheck::userCan('scientific-research.products.edit') && ($item->status !== 'ACCEPTED' || \App\Support\PermissionCheck::userCan('scientific-research.results.approve')); @endphp
                 <article class="rounded-xl border bg-white p-4 shadow-sm">
                     <div class="flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <p class="font-extrabold text-slate-900">{{ $item->title }}</p>
                             <p class="mt-1 text-sm font-semibold text-slate-700">{{ $item->registration?->title ?: 'Chưa gắn đề tài' }}</p>
                         </div>
-                        <button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-product-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>
+                        @if($canEditProduct || \App\Support\PermissionCheck::userCan('scientific-research.products.delete'))<button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-product-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>@endif
                     </div>
                     <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                         <div class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
@@ -1389,6 +1440,7 @@
                             <p class="mt-0.5 text-sm font-semibold text-blue-700">{{ $productStatusLabels[$item->status] ?? $item->status }}</p>
                         </div>
                     </div>
+                    <p class="mt-3 text-sm font-semibold text-slate-700">Năm công bố / nghiệm thu: {{ $item->published_year ?: '—' }} · Tác giả / chủ nhiệm: {{ $item->authors ?: '—' }} · Nơi công bố / đơn vị: {{ $item->publisher ?: '—' }}</p>
                     @if($item->registration)
                         <div class="mt-3 rounded-lg border border-blue-100 bg-blue-50/50 p-3">
                             <p class="text-xs font-bold uppercase text-blue-700">Thông tin lấy từ đăng ký đề tài</p>
@@ -1409,25 +1461,31 @@
                             <p class="mt-1"><span class="font-semibold">Mô tả/minh chứng:</span> {{ $item->description }}</p>
                         @endif
                     </div>
+                    @if($canEditProduct || \App\Support\PermissionCheck::userCan('scientific-research.products.delete'))
                     <div id="sr-product-setup-{{ $item->id }}" class="mt-3 hidden rounded-lg border border-amber-200 bg-amber-50/40 p-3">
                         <div class="mb-3 flex items-center justify-between gap-2">
                             <p class="text-sm font-extrabold text-slate-900">Thiết lập sản phẩm khoa học</p>
                             <button type="button" class="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-600" onclick="this.closest('[id^=sr-product-setup-]').classList.add('hidden')">Thu gọn</button>
                         </div>
+                        @if($canEditProduct)
                         <form method="POST" action="{{ route('scientific-research.products.update', $item) }}" class="grid gap-2 md:grid-cols-2">
                             @csrf @method('PATCH')
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Đề tài<select name="registration_id" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"><option value="">Chọn đề tài</option>@foreach($allRegistrations as $registration)<option value="{{ $registration->id }}" @selected($item->registration_id === $registration->id)>{{ $registration->project_code ?: 'Chưa cấp mã' }} — {{ $registration->title }}</option>@endforeach</select></label>
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Tên sản phẩm đầu ra<input name="title" value="{{ $item->title }}" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600">Loại sản phẩm<select name="type" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"><option value="ARTICLE" @selected($item->type === 'ARTICLE')>Bài báo</option><option value="TEXTBOOK" @selected($item->type === 'TEXTBOOK')>Giáo trình/tài liệu</option><option value="INITIATIVE" @selected($item->type === 'INITIATIVE')>Sáng kiến</option><option value="MODEL" @selected($item->type === 'MODEL')>Mô hình/sản phẩm</option><option value="WORK" @selected($item->type === 'WORK')>Công trình</option><option value="OTHER" @selected($item->type === 'OTHER')>Khác</option></select></label>
-                            <label class="text-xs font-semibold text-slate-600">Trạng thái<select name="status" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"><option value="RECORDED" @selected($item->status === 'RECORDED')>Ghi nhận</option><option value="PUBLISHED" @selected($item->status === 'PUBLISHED')>Đã công bố</option><option value="ACCEPTED" @selected($item->status === 'ACCEPTED')>Đã nghiệm thu</option></select></label>
+                            <label class="text-xs font-semibold text-slate-600">Trạng thái<select name="status" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"><option value="RECORDED" @selected($item->status === 'RECORDED')>Ghi nhận</option><option value="PUBLISHED" @selected($item->status === 'PUBLISHED')>Đã công bố</option>@if(\App\Support\PermissionCheck::userCan('scientific-research.results.approve'))<option value="ACCEPTED" @selected($item->status === 'ACCEPTED')>Đã nghiệm thu</option>@endif</select></label>
                             <label class="text-xs font-semibold text-slate-600">Tác giả/nhóm tác giả<input name="authors" value="{{ $item->authors }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600">Nơi công bố/nghiệm thu<input name="publisher" value="{{ $item->publisher }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600">Năm công bố/nghiệm thu<input name="published_year" type="number" min="1900" max="2200" value="{{ $item->published_year }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Mô tả/minh chứng<textarea name="description" rows="2" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm">{{ $item->description }}</textarea></label>
                             <button class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white md:col-span-2">Lưu sản phẩm</button>
                         </form>
+                        @endif
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.products.delete'))
                         <form method="POST" action="{{ route('scientific-research.products.destroy', $item) }}" onsubmit="return confirm('Xóa sản phẩm này?')" class="mt-2">@csrf @method('DELETE')<button class="text-sm font-bold text-rose-700">Xóa sản phẩm</button></form>
+                        @endif
                     </div>
+                    @endif
                 </article>
             @empty
                 <div class="rounded-xl border bg-white px-4 py-8 text-center text-slate-500">Chưa có sản phẩm khoa học theo đề tài.</div>
@@ -1472,6 +1530,12 @@
                 'REPORT' => 'Báo cáo',
                 'SCIENTIFIC_TEXT' => 'Văn bản khoa học',
                 'RESULT' => 'Kết quả',
+                'ARTICLE_REPORT' => 'Bài báo, báo cáo khoa học',
+                'RESEARCH_TOPIC' => 'Đề tài NCKH',
+                'INITIATIVE' => 'Sáng kiến CTKT',
+                'TEXTBOOK' => 'Giáo trình',
+                'CHRONICLE' => 'Biên niên sử',
+                'PROJECT' => 'Đề án',
                 'OTHER' => 'Khác',
             ];
             $repositoryRegistrationInfo = $allRegistrations->mapWithKeys(fn ($registration) => [
@@ -1503,6 +1567,7 @@
             <span>3. Lưu minh chứng</span>
             <span>4. Tra cứu/tải về</span>
         </div>
+        @if(\App\Support\PermissionCheck::userCan('scientific-research.repository.create'))
         <form method="POST" action="{{ route('scientific-research.repository.store') }}" enctype="multipart/form-data" class="mb-5 grid gap-3 md:grid-cols-4">@csrf
             <label class="text-sm font-semibold text-slate-700 md:col-span-2">Đề tài <span class="text-rose-500">*</span>
                 <select name="registration_id" required id="sr-repository-registration" class="mt-1 w-full rounded-lg border px-3 py-2.5">
@@ -1513,7 +1578,7 @@
                 </select>
             </label>
             <label class="text-sm font-semibold text-slate-700">Loại tài liệu
-                <select name="document_type" class="mt-1 w-full rounded-lg border px-3 py-2.5"><option value="TOPIC_FILE">Hồ sơ đề tài</option><option value="REPORT">Báo cáo</option><option value="SCIENTIFIC_TEXT">Văn bản khoa học</option><option value="RESULT">Kết quả</option><option value="OTHER">Khác</option></select>
+                <select name="document_type" class="mt-1 w-full rounded-lg border px-3 py-2.5">@foreach($repositoryTypeLabels as $type => $label)<option value="{{ $type }}">{{ $label }}</option>@endforeach</select>
             </label>
             <label class="text-sm font-semibold text-slate-700">Tệp tài liệu
                 <input name="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.rar,.txt" class="mt-1 w-full rounded-lg border px-3 py-2.5">
@@ -1525,11 +1590,15 @@
             <label class="text-sm font-semibold text-slate-700 md:col-span-2">Từ khóa
                 <input name="keywords" placeholder="VD: báo cáo, nghiệm thu, bài báo, minh chứng..." class="mt-1 w-full rounded-lg border px-3 py-2.5">
             </label>
+            <label class="text-sm font-semibold text-slate-700">Năm thực hiện<input name="implementation_year" type="number" min="1900" max="2200" class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
+            <label class="text-sm font-semibold text-slate-700">Tác giả / chủ nhiệm<input name="authors" class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
+            <label class="text-sm font-semibold text-slate-700 md:col-span-2">Nơi công bố / đơn vị<input name="publisher" class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
             <label class="text-sm font-semibold text-slate-700 md:col-span-4">Tóm tắt
                 <textarea name="summary" rows="2" placeholder="Mô tả ngắn tài liệu này dùng cho nội dung gì của đề tài..." class="mt-1 w-full rounded-lg border px-3 py-2.5"></textarea>
             </label>
             <button class="rounded-lg bg-blue-600 px-4 py-2.5 font-bold text-white md:col-span-4"><i class="bi bi-database-add"></i> Đưa tài liệu vào kho dữ liệu</button>
         </form>
+        @endif
         <div class="grid gap-3">
             @forelse($repositoryDocuments as $item)
                 <article class="rounded-xl border bg-white p-4 shadow-sm">
@@ -1538,7 +1607,7 @@
                             <p class="font-extrabold text-slate-900">{{ $item->title }}</p>
                             <p class="mt-1 text-sm font-semibold text-slate-700">{{ $item->registration?->title ?: 'Chưa gắn đề tài' }}</p>
                         </div>
-                        <button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-repository-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>
+                        @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.repository.edit', 'scientific-research.repository.delete']))<button type="button" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700" onclick="document.getElementById('sr-repository-setup-{{ $item->id }}').classList.toggle('hidden')">Thiết lập</button>@endif
                     </div>
                     <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                         <div class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
@@ -1556,7 +1625,7 @@
                         <div class="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
                             <p class="text-[11px] font-bold uppercase text-slate-500">Tệp</p>
                             @if($item->file_path)
-                                <a href="{{ asset('storage/'.$item->file_path) }}" class="mt-0.5 inline-block text-sm font-bold text-blue-700">{{ $item->file_name ?: 'Tải tài liệu' }}</a>
+                                <a href="{{ route('scientific-research.repository.download', $item) }}" class="mt-0.5 inline-block text-sm font-bold text-blue-700">{{ $item->file_name ?: 'Tải tài liệu' }}</a>
                             @else
                                 <p class="mt-0.5 text-sm font-semibold text-slate-500">Chưa có tệp</p>
                             @endif
@@ -1578,23 +1647,32 @@
                             <span class="font-semibold">Tóm tắt:</span> {{ $item->summary }}
                         </div>
                     @endif
+                    @if(\App\Support\PermissionCheck::userCanAny(['scientific-research.repository.edit', 'scientific-research.repository.delete']))
                     <div id="sr-repository-setup-{{ $item->id }}" class="mt-3 hidden rounded-lg border border-amber-200 bg-amber-50/40 p-3">
                         <div class="mb-3 flex items-center justify-between gap-2">
                             <p class="text-sm font-extrabold text-slate-900">Thiết lập tài liệu</p>
                             <button type="button" class="rounded-lg border bg-white px-3 py-1.5 text-xs font-bold text-slate-600" onclick="this.closest('[id^=sr-repository-setup-]').classList.add('hidden')">Thu gọn</button>
                         </div>
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.repository.edit'))
                         <form method="POST" action="{{ route('scientific-research.repository.update', $item) }}" enctype="multipart/form-data" class="grid gap-2 md:grid-cols-2">
                             @csrf @method('PATCH')
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Đề tài<select name="registration_id" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"><option value="">Chọn đề tài</option>@foreach($allRegistrations as $registration)<option value="{{ $registration->id }}" @selected($item->registration_id === $registration->id)>{{ $registration->project_code ?: 'Chưa cấp mã' }} — {{ $registration->title }}</option>@endforeach</select></label>
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Tên tài liệu/minh chứng<input name="title" value="{{ $item->title }}" required class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
-                            <label class="text-xs font-semibold text-slate-600">Loại tài liệu<select name="document_type" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"><option value="TOPIC_FILE" @selected($item->document_type === 'TOPIC_FILE')>Hồ sơ đề tài</option><option value="REPORT" @selected($item->document_type === 'REPORT')>Báo cáo</option><option value="SCIENTIFIC_TEXT" @selected($item->document_type === 'SCIENTIFIC_TEXT')>Văn bản khoa học</option><option value="RESULT" @selected($item->document_type === 'RESULT')>Kết quả</option><option value="OTHER" @selected($item->document_type === 'OTHER')>Khác</option></select></label>
+                            <label class="text-xs font-semibold text-slate-600">Loại tài liệu<select name="document_type" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm">@foreach($repositoryTypeLabels as $type => $label)<option value="{{ $type }}" @selected($item->document_type === $type)>{{ $label }}</option>@endforeach</select></label>
+                            <label class="text-xs font-semibold text-slate-600">Năm thực hiện<input name="implementation_year" type="number" min="1900" max="2200" value="{{ $item->implementation_year }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
+                            <label class="text-xs font-semibold text-slate-600">Tác giả / chủ nhiệm<input name="authors" value="{{ $item->authors }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
+                            <label class="text-xs font-semibold text-slate-600">Nơi công bố / đơn vị<input name="publisher" value="{{ $item->publisher }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600">Từ khóa<input name="keywords" value="{{ $item->keywords }}" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Thay tệp nếu cần<input name="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.rar,.txt" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"></label>
                             <label class="text-xs font-semibold text-slate-600 md:col-span-2">Tóm tắt<textarea name="summary" rows="2" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm">{{ $item->summary }}</textarea></label>
                             <button class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-bold text-white md:col-span-2">Lưu tài liệu</button>
                         </form>
+                        @endif
+                        @if(\App\Support\PermissionCheck::userCan('scientific-research.repository.delete'))
                         <form method="POST" action="{{ route('scientific-research.repository.destroy', $item) }}" onsubmit="return confirm('Xóa tài liệu này?')" class="mt-2">@csrf @method('DELETE')<button class="text-sm font-bold text-rose-700">Xóa tài liệu</button></form>
+                        @endif
                     </div>
+                    @endif
                 </article>
             @empty
                 <div class="rounded-xl border bg-white px-4 py-8 text-center text-slate-500">Chưa có tài liệu theo đề tài.</div>
@@ -1643,11 +1721,37 @@
             <h2 class="text-lg font-extrabold text-slate-900">Báo cáo - thống kê NCKH</h2>
             <p class="mt-1 text-sm text-slate-500">Tổng hợp nhanh theo trạng thái, danh mục, kinh phí và sản phẩm. Các bảng bên dưới có thể cuộn khi dữ liệu nhiều.</p>
         </div>
+        @if(\App\Support\PermissionCheck::userCan('scientific-research.reports.export'))
         <div class="flex flex-wrap gap-2">
             <a href="{{ route('scientific-research.reports.csv') }}" class="sr-action bg-emerald-600 px-4 py-2 text-sm text-white"><i class="bi bi-filetype-csv"></i> Tải dữ liệu dạng bảng</a>
             <a href="{{ route('scientific-research.reports.excel') }}" class="sr-action bg-blue-600 px-4 py-2 text-sm text-white"><i class="bi bi-file-earmark-excel"></i> Tải bảng tính</a>
             <a href="{{ route('scientific-research.reports.word') }}" class="sr-action bg-slate-900 px-4 py-2 text-sm text-white"><i class="bi bi-file-earmark-word"></i> Tải văn bản</a>
         </div>
+        <form method="GET" action="{{ route('scientific-research.repository.index') }}" class="mb-5 grid gap-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-4 md:grid-cols-3" data-repository-filter>
+            <label class="font-bold text-blue-950">Tên đề tài / tài liệu<input name="repository_q" value="{{ request('repository_q') }}" placeholder="Nhập tên để lọc..." class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+            <label class="font-bold text-blue-950">Năm thực hiện<select name="repository_year" class="mt-1 w-full rounded-lg border px-3 py-3"><option value="">Tất cả các năm</option>@foreach($repositoryYears as $year)<option value="{{ $year }}" @selected((string) request('repository_year') === (string) $year)>{{ $year }}</option>@endforeach</select></label>
+            <label class="font-bold text-blue-950">Danh mục<select name="repository_type" class="mt-1 w-full rounded-lg border px-3 py-3"><option value="">Tất cả danh mục</option>@foreach($repositoryTypeLabels as $type => $label)<option value="{{ $type }}" @selected(request('repository_type') === $type)>{{ $label }}</option>@endforeach</select></label>
+            <p class="text-sm font-semibold text-blue-800 md:col-span-3">Chọn năm hoặc danh mục để lọc ngay. Tên tài liệu được lọc khi nhập.</p>
+        </form>
+        <script>document.addEventListener('DOMContentLoaded',()=>{const form=document.querySelector('[data-repository-filter]');if(!form)return;form.querySelectorAll('select').forEach(el=>el.addEventListener('change',()=>form.submit()));let timer;form.querySelector('input').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>form.submit(),450)});});</script>
+        @if(\App\Support\PermissionCheck::userCan('scientific-research.results.approve'))
+        <details class="mb-5 rounded-xl border-2 border-emerald-200 bg-emerald-50 p-4">
+            <summary class="cursor-pointer text-lg font-extrabold text-emerald-950">Nhập đề tài / sáng kiến đã nghiệm thu các năm trước</summary>
+            <p class="mt-2 font-semibold text-emerald-900">Cơ quan KHQS lưu trực tiếp hồ sơ lịch sử vào kho, không qua bước duyệt.</p>
+            <form method="POST" action="{{ route('scientific-research.repository.store') }}" enctype="multipart/form-data" class="mt-4 grid gap-3 md:grid-cols-2">@csrf<input type="hidden" name="historical_import" value="1">
+                <label class="font-semibold">Danh mục<select name="document_type" required class="mt-1 w-full rounded-lg border px-3 py-3">@foreach(collect($repositoryTypeLabels)->only(['ARTICLE_REPORT','RESEARCH_TOPIC','INITIATIVE','TEXTBOOK','CHRONICLE','PROJECT','OTHER']) as $type => $label)<option value="{{ $type }}">{{ $label }}</option>@endforeach</select></label>
+                <label class="font-semibold">Năm thực hiện<input name="implementation_year" type="number" min="1900" max="2200" required class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+                <label class="font-semibold md:col-span-2">Tên đề tài / tài liệu<input name="title" required class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+                <label class="font-semibold">Tác giả / chủ nhiệm<input name="authors" class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+                <label class="font-semibold">Nơi công bố / đơn vị<input name="publisher" class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+                <label class="font-semibold md:col-span-2">Từ khóa<input name="keywords" class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+                <label class="font-semibold md:col-span-2">Tóm tắt<textarea name="summary" rows="3" class="mt-1 w-full rounded-lg border px-3 py-3"></textarea></label>
+                <label class="font-semibold md:col-span-2">Tệp đã nghiệm thu<input name="file" type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.rar,.txt" class="mt-1 w-full rounded-lg border bg-white px-3 py-3"></label>
+                <button class="rounded-lg bg-emerald-700 px-5 py-3 font-extrabold text-white md:col-span-2">Lưu hồ sơ lịch sử vào kho</button>
+            </form>
+        </details>
+        @endif
+        @endif
     </div>
     <div class="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div class="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
