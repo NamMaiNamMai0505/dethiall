@@ -19,7 +19,8 @@ Route::middleware(['web', 'auth'])
         Route::get('/bao-cao/csv', [ScientificResearchController::class, 'exportReportCsv'])->middleware('permission:scientific-research.reports.export')->name('reports.csv');
         Route::get('/bao-cao/excel', [ScientificResearchController::class, 'exportReportExcel'])->middleware('permission:scientific-research.reports.export')->name('reports.excel');
         Route::get('/bao-cao/word', [ScientificResearchController::class, 'exportReportWord'])->middleware('permission:scientific-research.reports.export')->name('reports.word');
-        Route::get('/tep-dinh-kem/{file}/tai-ve', [ScientificResearchController::class, 'downloadFile'])->middleware('permission:scientific-research.registrations.show|scientific-research.registrations.index|scientific-research.results.show|scientific-research.results.index')->name('files.download');
+        Route::get('/tep-dinh-kem/{file}/tai-ve', [ScientificResearchController::class, 'downloadFile'])->middleware('permission:scientific-research.registrations.show|scientific-research.registrations.index|scientific-research.registrations.unit-approve|scientific-research.registrations.agency-approve|scientific-research.registrations.return|scientific-research.registrations.status|scientific-research.results.show|scientific-research.results.index|scientific-research.results.approve')->name('files.download');
+        Route::get('/kho-du-lieu/{document}/tai-ve', [ScientificResearchController::class, 'downloadRepositoryDocument'])->middleware('permission:scientific-research.repository.show|scientific-research.repository.index')->name('repository.download');
         Route::get('/nhat-ky', [ScientificResearchController::class, 'auditLogs'])->middleware('permission:scientific-research.audit.index')->name('audit.index');
         Route::get('/can-bo', [ScientificResearchController::class, 'staff'])->middleware('permission:scientific-research.staff.index')->name('staff.index');
         Route::get('/ke-hoach', [ScientificResearchController::class, 'plans'])->middleware('permission:scientific-research.plans.index')->name('plans.index');
@@ -66,5 +67,6 @@ Route::middleware(['web', 'auth'])
         Route::post('/dang-ky/{registration}/dong-bo-gio-chuan', [ScientificResearchController::class, 'syncRegistrationToStandardHours'])->middleware('permission:scientific-research.registrations.sync-standard-hours')->name('registrations.sync-standard-hours');
         Route::post('/dang-ky/{registration}/ket-qua', [ScientificResearchController::class, 'storeResult'])->middleware('permission:scientific-research.results.create|scientific-research.results.submit')->name('results.store');
         Route::patch('/ket-qua/{result}', [ScientificResearchController::class, 'updateResult'])->middleware('permission:scientific-research.results.edit|scientific-research.results.approve')->name('results.update');
+        Route::patch('/ket-qua/{result}/tham-dinh', [ScientificResearchController::class, 'reviewResult'])->middleware('permission:scientific-research.registrations.unit-approve|scientific-research.results.approve')->name('results.review');
         Route::delete('/ket-qua/{result}', [ScientificResearchController::class, 'destroyResult'])->middleware('permission:scientific-research.results.delete')->name('results.destroy');
     });

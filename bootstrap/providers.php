@@ -34,6 +34,7 @@ return [
     Modules\Inventory\Providers\InventoryServiceProvider::class,
     Modules\LeaveManagement\Providers\LeaveManagementServiceProvider::class,
     Modules\ScientificResearch\Providers\ScientificResearchServiceProvider::class,
+    Modules\DailyWork\Providers\DailyWorkServiceProvider::class,
 
     // Third-party Service Providers
     Spatie\Permission\PermissionServiceProvider::class,

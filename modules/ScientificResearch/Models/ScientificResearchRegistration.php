@@ -14,16 +14,27 @@ class ScientificResearchRegistration extends Model
     use SoftDeletes;
 
     public const STATUS_DRAFT = 'DRAFT';
+
     public const STATUS_PROPOSED = 'PROPOSED';
+
     public const STATUS_SUBMITTED = 'SUBMITTED';
+
     public const STATUS_UNIT_APPROVED = 'UNIT_APPROVED';
+
     public const STATUS_UNDER_REVIEW = 'UNDER_REVIEW';
+
     public const STATUS_NEEDS_REVISION = 'NEEDS_REVISION';
+
     public const STATUS_APPROVED = 'APPROVED';
+
     public const STATUS_IN_PROGRESS = 'IN_PROGRESS';
+
     public const STATUS_EXTENSION_REQUESTED = 'EXTENSION_REQUESTED';
+
     public const STATUS_ACCEPTANCE_PENDING = 'ACCEPTANCE_PENDING';
+
     public const STATUS_COMPLETED = 'COMPLETED';
+
     public const STATUS_REJECTED = 'REJECTED';
 
     protected $fillable = [
@@ -51,6 +62,7 @@ class ScientificResearchRegistration extends Model
         'unit_review_note',
         'unit_reviewed_by',
         'unit_reviewed_at',
+        'appraisal_council_id',
         'reviewed_by',
         'reviewed_at',
         'created_by',
@@ -103,6 +115,16 @@ class ScientificResearchRegistration extends Model
     public function results(): HasMany
     {
         return $this->hasMany(ScientificResearchResult::class, 'registration_id');
+    }
+
+    public function appraisalCouncil(): BelongsTo
+    {
+        return $this->belongsTo(ScientificResearchCouncil::class, 'appraisal_council_id');
+    }
+
+    public function repositoryDocuments(): HasMany
+    {
+        return $this->hasMany(ScientificResearchRepositoryDocument::class, 'registration_id');
     }
 
     public function members(): HasMany

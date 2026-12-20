@@ -4,7 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Modules\Instructor\Models\Instructor;
 use Spatie\Permission\Models\Role;
 
@@ -48,36 +48,43 @@ class InstructorSeeder extends Seeder
             ],
         ];
 
-        DB::table('instructors')->insert($instructors);
+        foreach ($instructors as $instructorData) {
+            Instructor::updateOrCreate(
+                ['id' => $instructorData['id']],
+                collect($instructorData)->except('id')->all()
+            );
+        }
 
-        // Optionally create user accounts for these instructors
-        // You can uncomment this code if you want to create login accounts for seed instructors
-        /*
-        $instructorRole = Role::where('name', 'instructor')->first() ?? Role::where('name', 'user')->first();
+        $instructorRole = Role::firstOrCreate([
+            'name' => 'instructor',
+            'guard_name' => 'web',
+        ]);
 
         foreach ($instructors as $instructorData) {
             $instructor = Instructor::find($instructorData['id']);
 
-            if ($instructor && !$instructor->hasUserAccount()) {
-                $user = User::create([
-                    'name' => $instructor->name,
-                    'code' => $instructor->code,
-                    'email' => $instructor->email,
-                    'password' => bcrypt('password'), // Default password
-                    'instructor_id' => $instructor->id,
-                    'unit_id' => $instructor->unit_id,
-                    'user_type' => 'instructor',
-                    'status' => 1,
-                ]);
-
-                if ($instructorRole) {
-                    $user->syncRoles([$instructorRole->name]);
-                    $user->update(['role_id' => $instructorRole->id]);
+            if ($instructor) {
+                $user = User::where('email', $instructor->email)->first();
+                if (! $user) {
+                    $user = User::create([
+                        'name' => $instructor->name,
+                        'code' => $instructor->code,
+                        'email' => $instructor->email,
+                        'password' => Hash::make('it@Cdhc2'),
+                        'instructor_id' => $instructor->id,
+                        'unit_id' => $instructor->unit_id,
+                        'user_type' => 'instructor',
+                        'status' => 1,
+                        'email_verified_at' => now(),
+                    ]);
                 }
+
+                // Không ghi đè hồ sơ/quyền của tài khoản đã tồn tại; chỉ bổ sung role giảng viên.
+                $user->assignRole($instructorRole->name);
+                $user->update(['role_id' => $user->role_id ?: $instructorRole->id]);
 
                 echo "Created user account for instructor: {$instructor->name}\n";
             }
         }
-        */
     }
 }

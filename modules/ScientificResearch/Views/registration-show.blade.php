@@ -24,18 +24,30 @@
         'scientific-research.registrations.agency-approve',
         'scientific-research.registrations.return',
     ]);
+    $canApproveUnit = \App\Support\PermissionCheck::userCan('scientific-research.registrations.unit-approve')
+        && (int) (auth()->user()?->unit_id ?? 0) > 0
+        && (int) $registration->user?->unit_id === (int) auth()->user()->unit_id;
+    $canReturnRegistration = \App\Support\PermissionCheck::userCan('scientific-research.registrations.return');
+    $canApproveAgency = \App\Support\PermissionCheck::userCan('scientific-research.registrations.agency-approve');
     $canSyncStandardHours = \App\Support\PermissionCheck::userCan('scientific-research.registrations.sync-standard-hours');
     $isRegistrationOwner = (int) $registration->user_id === (int) auth()->id();
-    $canEditRegistration = $isRegistrationOwner || \App\Support\PermissionCheck::userCan('scientific-research.registrations.edit');
+    $isResultParticipant = $isRegistrationOwner || $registration->members->contains(fn ($member) => (int) $member->user_id === (int) auth()->id());
+    $canEditRegistration = \App\Support\PermissionCheck::userCan('scientific-research.registrations.edit')
+        || ($isRegistrationOwner && \App\Support\PermissionCheck::userCan('scientific-research.registrations.submit'));
     $canDeleteRegistration = \App\Support\PermissionCheck::userCan('scientific-research.registrations.delete');
     $canSubmitRegistrationRequest = ! $isReviewMode && ($isRegistrationOwner || $canEditRegistration);
     $canReviewExtension = \App\Support\PermissionCheck::userCanAny([
         'scientific-research.registrations.status',
         'scientific-research.registrations.agency-approve',
     ]);
-    $canSubmitResult = ! $isReviewMode && \App\Support\PermissionCheck::userCanAny(['scientific-research.results.create', 'scientific-research.results.submit']);
+    $canSubmitResult = ! $isReviewMode && $isResultParticipant && \App\Support\PermissionCheck::userCanAny(['scientific-research.results.create', 'scientific-research.results.submit']);
     $canUpdateResult = \App\Support\PermissionCheck::userCanAny(['scientific-research.results.edit', 'scientific-research.results.approve']);
+    $canApproveResult = \App\Support\PermissionCheck::userCan('scientific-research.results.approve');
+    $canEditResult = \App\Support\PermissionCheck::userCan('scientific-research.results.edit');
     $canDeleteResult = \App\Support\PermissionCheck::userCan('scientific-research.results.delete');
+    $latestResult = $registration->results->sortByDesc('id')->first();
+    $canSubmitNewResult = $canSubmitResult && in_array($registration->status, ['APPROVED', 'IN_PROGRESS', 'EXTENSION_REQUESTED', 'ACCEPTANCE_PENDING'], true)
+        && (! $latestResult || $latestResult->status === 'NEEDS_REVISION');
     $effectiveParticipantCount = max((int) $registration->participant_count, $registration->members->count() + 1);
     $initialScientificResearchMembers = collect(old('member_user_ids', $registration->members->pluck('user_id')->all()))
         ->values()
@@ -60,6 +72,7 @@
             </div>
             <div><p class="text-sm text-slate-500">Chủ nhiệm đề tài</p><p class="font-bold">{{ $registration->user?->name }}</p></div>
             <div><p class="text-sm text-slate-500">Trạng thái</p><p class="font-bold">{{ $statuses[$registration->status] ?? $registration->status }}</p></div>
+            @if($registration->appraisalCouncil)<div><p class="text-sm text-slate-500">Hội đồng thẩm định phê duyệt đề tài</p><p class="font-bold">{{ $registration->appraisalCouncil->name }}</p></div>@endif
             <div><p class="text-sm text-slate-500">Thời gian thực hiện</p><p class="font-bold">{{ $registration->start_date?->format('d/m/Y') ?: '—' }} → {{ $registration->end_date?->format('d/m/Y') ?: '—' }}</p></div>
             <div><p class="text-sm text-slate-500">Kinh phí</p><p class="font-bold">{{ number_format((float) $registration->budget, 0, ',', '.') }} đ</p></div>
             <div><p class="text-sm text-slate-500">Tổng số người tham gia</p><p class="font-bold">{{ $effectiveParticipantCount }} người <span class="text-xs font-normal text-slate-500">(bao gồm chủ nhiệm)</span></p></div>
@@ -165,17 +178,39 @@
                 <textarea name="review_note" rows="4" placeholder="Ý kiến thẩm định / nội dung yêu cầu bổ sung / lý do từ chối" class="rounded-lg border px-3 py-2.5">{{ old('review_note', $registration->review_note) }}</textarea>
                 <div class="grid gap-2">
                     @if(in_array($registration->status, ['SUBMITTED', 'PROPOSED'], true))
+                        @if($canApproveUnit)
                         <button name="status" value="UNIT_APPROVED" class="sr-action bg-emerald-600 px-4 py-2.5 text-white"><i class="bi bi-check2-circle"></i> Phê duyệt cấp đơn vị</button>
+                        @endif
+                        @if($canReturnRegistration)
                         <button name="status" value="NEEDS_REVISION" class="sr-action border border-amber-200 px-4 py-2.5 text-amber-700"><i class="bi bi-pencil-square"></i> Yêu cầu bổ sung</button>
+                        @endif
+                        @if($canApproveAgency)
                         <button name="status" value="REJECTED" class="sr-action border border-rose-200 px-4 py-2.5 text-rose-700"><i class="bi bi-x-circle"></i> Không phê duyệt</button>
+                        @endif
                     @elseif($registration->status === 'UNIT_APPROVED')
+                        @if($canApproveAgency)
                         <button name="status" value="UNDER_REVIEW" class="sr-action bg-blue-600 px-4 py-2.5 text-white"><i class="bi bi-search"></i> Tiếp nhận thẩm định</button>
+                        @endif
+                        @if($canReturnRegistration)
                         <button name="status" value="NEEDS_REVISION" class="sr-action border border-amber-200 px-4 py-2.5 text-amber-700"><i class="bi bi-pencil-square"></i> Yêu cầu bổ sung</button>
+                        @endif
+                        @if($canApproveAgency)
                         <button name="status" value="REJECTED" class="sr-action border border-rose-200 px-4 py-2.5 text-rose-700"><i class="bi bi-x-circle"></i> Không phê duyệt</button>
+                        @endif
                     @elseif($registration->status === 'UNDER_REVIEW')
+                        @if($canApproveAgency)
+                        <label class="font-semibold">Hội đồng thẩm định phê duyệt đề tài
+                            <select name="appraisal_council_id" class="mt-1 w-full rounded-lg border px-3 py-2.5"><option value="">Chọn hội đồng thẩm định của đề tài</option>@foreach($resultCouncils->where('type', 'APPRAISAL')->where('status', '!=', 'CANCELLED') as $council)<option value="{{ $council->id }}" @selected((int) old('appraisal_council_id', $registration->appraisal_council_id) === (int) $council->id)>{{ $council->name }}</option>@endforeach</select>
+                        </label>
+                        @if($resultCouncils->where('type', 'APPRAISAL')->where('status', '!=', 'CANCELLED')->isEmpty())<p class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">Chưa có hội đồng thẩm định gắn với đề tài này. Tạo hội đồng loại “Thẩm định” cho đúng đề tài trước khi phê duyệt. @if(\App\Support\PermissionCheck::userCan('scientific-research.councils.index'))<a class="underline" href="{{ route('scientific-research.councils.index', ['registration_id' => $registration->id]) }}">Mở Hội đồng khoa học</a>@endif</p>@endif
                         <button name="status" value="APPROVED" class="sr-action bg-emerald-600 px-4 py-2.5 text-white"><i class="bi bi-check2-circle"></i> Phê duyệt đề tài</button>
+                        @endif
+                        @if($canReturnRegistration)
                         <button name="status" value="NEEDS_REVISION" class="sr-action border border-amber-200 px-4 py-2.5 text-amber-700"><i class="bi bi-pencil-square"></i> Yêu cầu bổ sung</button>
+                        @endif
+                        @if($canApproveAgency)
                         <button name="status" value="REJECTED" class="sr-action border border-rose-200 px-4 py-2.5 text-rose-700"><i class="bi bi-x-circle"></i> Không phê duyệt</button>
+                        @endif
                     @elseif($registration->status === 'NEEDS_REVISION')
                         <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Đang chờ chủ nhiệm gửi hồ sơ bổ sung ở chức năng “Bổ sung & Gia hạn”.</div>
                     @elseif($registration->status === 'EXTENSION_REQUESTED')
@@ -287,29 +322,69 @@
 </section>
 @endif
 
-@if($registration->results->isNotEmpty() || $canUpdateResult)
+@if($canSubmitNewResult)
+<section class="mt-5 rounded-2xl border-2 border-blue-300 bg-blue-50 p-5 shadow-sm">
+    <h2 class="text-xl font-extrabold text-blue-950">{{ $latestResult ? 'Nộp bổ sung kết quả' : 'Nộp kết quả nghiên cứu khoa học' }}</h2>
+    <p class="mt-2 text-base font-semibold text-blue-900">Chọn nhiều tệp trong cùng một lần nộp. Sau khi gửi, Chỉ huy đơn vị sẽ nhận thông báo và chuyển hồ sơ đến Cơ quan KHQS.</p>
+    @if($latestResult?->review_note)<p class="mt-3 rounded-lg bg-amber-100 p-3 font-semibold text-amber-950">Cần hoàn thiện: {{ $latestResult->review_note }}</p>@endif
+    <form method="POST" action="{{ route('scientific-research.results.store', $registration) }}" enctype="multipart/form-data" class="mt-4 grid gap-4 md:grid-cols-2">
+        @csrf
+        <label class="font-semibold text-slate-800">Ngày hoàn thành<input type="date" name="completed_on" value="{{ old('completed_on') }}" class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+        <label class="font-semibold text-slate-800">Năm thực hiện<input type="number" name="implementation_year" min="2000" max="2200" value="{{ old('implementation_year', $registration->implementation_year ?: now()->year) }}" required class="mt-1 w-full rounded-lg border px-3 py-3"></label>
+        <label class="font-semibold text-slate-800 md:col-span-2">Tóm tắt kết quả<textarea name="summary" rows="3" class="mt-1 w-full rounded-lg border px-3 py-3">{{ old('summary') }}</textarea></label>
+        <label class="font-semibold text-slate-800 md:col-span-2">Tài liệu kết quả (chọn tối đa 20 tệp, mỗi tệp tối đa 20 MB)
+            <input type="file" name="files[]" multiple required accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.rar,.txt" class="mt-1 block w-full rounded-lg border bg-white px-3 py-3">
+            <span class="mt-1 block text-sm font-normal text-slate-600">Giữ Ctrl hoặc Shift để chọn nhiều tệp.</span>
+        </label>
+        <button class="rounded-xl bg-blue-700 px-5 py-3 text-base font-extrabold text-white md:col-span-2">{{ $latestResult ? 'Gửi lại kết quả bổ sung' : 'Nộp kết quả cho Chỉ huy đơn vị' }}</button>
+    </form>
+</section>
+@endif
+
+@if($registration->results->isNotEmpty())
 <section class="mt-5 p-5">
-    <h2 class="font-extrabold text-slate-900">Kết quả đã nộp</h2>
+    <h2 class="text-xl font-extrabold text-slate-900">Các lần nộp và xử lý kết quả</h2>
     <div class="mt-4 space-y-4">
-        @forelse($registration->results as $result)
+        @foreach($registration->results->sortByDesc('id') as $result)
             <article class="rounded-xl border border-slate-200 p-4">
-                @if($canUpdateResult)
-                <form method="POST" action="{{ route('scientific-research.results.update', $result) }}" class="grid gap-3 md:grid-cols-4">
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-lg font-extrabold text-slate-900">Lần nộp #{{ $result->id }}</h3>
+                    <span class="rounded-lg bg-blue-100 px-4 py-2 text-base font-extrabold text-blue-900">{{ \Modules\ScientificResearch\Models\ScientificResearchResult::statusLabels()[$result->status] ?? $result->status }}</span>
+                </div>
+                <p class="mb-3 text-sm text-slate-600">Nộp lúc {{ $result->submitted_at?->format('d/m/Y H:i') ?: '—' }} · Năm {{ $result->implementation_year }} · Hoàn thành {{ $result->completed_on?->format('d/m/Y') ?: '—' }}</p>
+                @if($result->summary)<p class="mb-3 whitespace-pre-line text-sm text-slate-700">{{ $result->summary }}</p>@endif
+                @if($result->review_note)<div class="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 font-semibold text-amber-900">Ý kiến xử lý: {{ $result->review_note }}</div>@endif
+                @if($result->council)<p class="mb-2 font-semibold text-slate-800">Hội đồng: {{ $result->council->name }}</p>@endif
+                @if($result->council_conclusion)<p class="mb-3 whitespace-pre-line text-sm text-slate-700">Kết luận: {{ $result->council_conclusion }}</p>@endif
+                @if($isResultParticipant && $canEditResult && $result->status === 'SUBMITTED' && $latestResult?->id === $result->id && ! $isReviewMode)
+                <form method="POST" action="{{ route('scientific-research.results.update', $result) }}" class="mb-4 grid gap-3 md:grid-cols-2">
                     @csrf @method('PATCH')
-                    <label class="text-sm font-semibold text-slate-700">Ngày hoàn thành<input name="completed_on" type="date" value="{{ $result->completed_on?->format('Y-m-d') }}" class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
-                    <label class="text-sm font-semibold text-slate-700">Năm<input name="implementation_year" type="number" min="2000" max="2200" value="{{ $result->implementation_year }}" required class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
-                    <label class="text-sm font-semibold text-slate-700">Trạng thái<select name="status" class="mt-1 w-full rounded-lg border px-3 py-2.5"><option value="SUBMITTED" @selected($result->status === 'SUBMITTED')>Đã nộp</option><option value="ACCEPTED" @selected($result->status === 'ACCEPTED')>Đã nghiệm thu</option><option value="NEEDS_REVISION" @selected($result->status === 'NEEDS_REVISION')>Cần bổ sung</option><option value="REJECTED" @selected($result->status === 'REJECTED')>Từ chối</option></select></label>
-                    <label class="text-sm font-semibold text-slate-700">Ghi chú duyệt<input name="review_note" value="{{ $result->review_note }}" class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
-                    <label class="text-sm font-semibold text-slate-700 md:col-span-4">Tóm tắt<textarea name="summary" rows="2" class="mt-1 w-full rounded-lg border px-3 py-2.5">{{ $result->summary }}</textarea></label>
-                    <button class="rounded-lg bg-slate-900 px-4 py-2.5 font-bold text-white md:col-span-2">Cập nhật kết quả</button>
+                    <label class="text-sm font-semibold">Ngày hoàn thành<input name="completed_on" type="date" value="{{ $result->completed_on?->format('Y-m-d') }}" class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
+                    <label class="text-sm font-semibold">Năm<input name="implementation_year" type="number" min="2000" max="2200" value="{{ $result->implementation_year }}" required class="mt-1 w-full rounded-lg border px-3 py-2.5"></label>
+                    <label class="text-sm font-semibold md:col-span-2">Tóm tắt<textarea name="summary" rows="2" class="mt-1 w-full rounded-lg border px-3 py-2.5">{{ $result->summary }}</textarea></label>
+                    <button class="rounded-lg bg-slate-900 px-4 py-2.5 font-bold text-white md:col-span-2">Lưu nội dung trước khi đơn vị gửi</button>
                 </form>
-                @else
-                    <div class="grid gap-2 text-sm md:grid-cols-3">
-                        <div><span class="text-slate-500">Ngày hoàn thành:</span> <strong>{{ $result->completed_on?->format('d/m/Y') ?: '—' }}</strong></div>
-                        <div><span class="text-slate-500">Năm:</span> <strong>{{ $result->implementation_year }}</strong></div>
-                        <div><span class="text-slate-500">Trạng thái:</span> <strong>{{ $result->status }}</strong></div>
-                        <div class="md:col-span-3 whitespace-pre-line">{{ $result->summary ?: '—' }}</div>
+                @endif
+                @if($latestResult?->id === $result->id && (($result->status === 'SUBMITTED' && $canApproveUnit) || (in_array($result->status, ['UNIT_FORWARDED', 'PENDING_APPROVAL'], true) && $canApproveResult)))
+                <form method="POST" action="{{ route('scientific-research.results.review', $result) }}" class="mb-4 grid gap-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-4">
+                    @csrf @method('PATCH')
+                    <h4 class="text-lg font-extrabold text-blue-950">Việc cần xử lý</h4>
+                    @if($result->status === 'PENDING_APPROVAL')
+                        <label class="font-semibold">Hội đồng nghiệm thu
+                            <select name="council_id" class="mt-1 w-full rounded-lg border px-3 py-3"><option value="">Chọn Hội đồng nghiệm thu</option>@foreach($resultCouncils->where('type', 'ACCEPTANCE')->where('status', '!=', 'CANCELLED') as $council)<option value="{{ $council->id }}">{{ $council->name }}</option>@endforeach</select>
+                        </label>
+                        @if($resultCouncils->where('type', 'ACCEPTANCE')->where('status', '!=', 'CANCELLED')->isEmpty())<p class="font-semibold text-amber-800">Cần tạo Hội đồng loại “Nghiệm thu” cho đề tài trong mục Hội đồng khoa học trước khi duyệt.</p>@endif
+                        <label class="font-semibold">Kết luận của Hội đồng<textarea name="council_conclusion" rows="3" placeholder="Nhập kết luận trước khi phê duyệt" class="mt-1 w-full rounded-lg border px-3 py-3"></textarea></label>
+                    @endif
+                    <label class="font-semibold">Ý kiến xử lý / nội dung cần bổ sung<textarea name="review_note" rows="2" placeholder="Bắt buộc khi trả lại hoặc không duyệt" class="mt-1 w-full rounded-lg border px-3 py-3"></textarea></label>
+                    <div class="flex flex-wrap gap-2">
+                        @if($result->status === 'SUBMITTED')<button name="decision" value="forward" class="rounded-lg bg-blue-700 px-5 py-3 font-extrabold text-white">Gửi Cơ quan KHQS tiếp nhận</button>@endif
+                        @if($result->status === 'UNIT_FORWARDED')<button name="decision" value="receive" class="rounded-lg bg-blue-700 px-5 py-3 font-extrabold text-white">Tiếp nhận kết quả</button>@endif
+                        @if($result->status === 'PENDING_APPROVAL')<button name="decision" value="approve" class="rounded-lg bg-emerald-700 px-5 py-3 font-extrabold text-white">Duyệt hoàn thành và lưu kho</button>@endif
+                        <button name="decision" value="revise" class="rounded-lg border-2 border-amber-400 bg-white px-5 py-3 font-extrabold text-amber-900">Trả lại yêu cầu bổ sung</button>
+                        @if($canApproveResult && $result->status !== 'SUBMITTED')<button name="decision" value="reject" class="rounded-lg border-2 border-rose-400 bg-white px-5 py-3 font-extrabold text-rose-800">Không phê duyệt</button>@endif
                     </div>
+                </form>
                 @endif
                 <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
                     <div class="flex flex-wrap gap-2">
@@ -319,7 +394,7 @@
                             <span class="text-sm text-slate-500">Chưa có file kết quả.</span>
                         @endforelse
                     </div>
-                    @if($canDeleteResult)
+                    @if($canDeleteResult && $result->status === 'SUBMITTED')
                     <form method="POST" action="{{ route('scientific-research.results.destroy', $result) }}" onsubmit="return confirm('Xóa kết quả này?')">
                         @csrf @method('DELETE')
                         <button class="rounded-lg border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700">Xóa kết quả</button>
@@ -327,12 +402,26 @@
                     @endif
                 </div>
             </article>
-        @empty
-            <div class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Chưa có kết quả đã nộp.</div>
-@endforelse
+        @endforeach
     </div>
 </section>
 @endif
+
+<section class="mt-5 p-5">
+    <h2 class="text-xl font-extrabold text-slate-900">Nhật ký thẩm định, nghiệm thu và phê duyệt</h2>
+    <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+        <table class="min-w-[760px] w-full text-left text-sm">
+            <thead class="bg-slate-100 font-bold text-slate-700"><tr><th class="px-4 py-3">Thời điểm</th><th class="px-4 py-3">Người xử lý</th><th class="px-4 py-3">Thao tác</th><th class="px-4 py-3">Nội dung / ý kiến</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+                @forelse($reviewHistory as $log)
+                    <tr><td class="whitespace-nowrap px-4 py-3">{{ $log->created_at?->format('d/m/Y H:i') }}</td><td class="px-4 py-3 font-semibold">{{ $log->user?->name ?: 'Hệ thống' }}</td><td class="px-4 py-3 font-semibold">{{ $log->action_label }}</td><td class="px-4 py-3">@foreach($log->detail_lines as $line)<p class="mb-1">{{ $line }}</p>@endforeach</td></tr>
+                @empty
+                    <tr><td colspan="4" class="px-4 py-5 text-center text-slate-500">Chưa có thao tác xử lý.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</section>
 </div>
 
 <template id="sr-member-row-template">

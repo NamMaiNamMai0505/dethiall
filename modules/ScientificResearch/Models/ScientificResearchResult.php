@@ -11,6 +11,30 @@ class ScientificResearchResult extends Model
 {
     use SoftDeletes;
 
+    public const STATUS_SUBMITTED = 'SUBMITTED';
+
+    public const STATUS_UNIT_FORWARDED = 'UNIT_FORWARDED';
+
+    public const STATUS_PENDING_APPROVAL = 'PENDING_APPROVAL';
+
+    public const STATUS_ACCEPTED = 'ACCEPTED';
+
+    public const STATUS_NEEDS_REVISION = 'NEEDS_REVISION';
+
+    public const STATUS_REJECTED = 'REJECTED';
+
+    public static function statusLabels(): array
+    {
+        return [
+            self::STATUS_SUBMITTED => 'Chờ Chỉ huy đơn vị gửi duyệt',
+            self::STATUS_UNIT_FORWARDED => 'Chờ Cơ quan KHQS tiếp nhận',
+            self::STATUS_PENDING_APPROVAL => 'Chờ phê duyệt kết quả',
+            self::STATUS_ACCEPTED => 'Hoàn thành, đã lưu kho',
+            self::STATUS_NEEDS_REVISION => 'Yêu cầu bổ sung hoàn thiện',
+            self::STATUS_REJECTED => 'Không phê duyệt kết quả',
+        ];
+    }
+
     protected $fillable = [
         'registration_id',
         'completed_on',
@@ -21,6 +45,8 @@ class ScientificResearchResult extends Model
         'review_note',
         'reviewed_by',
         'reviewed_at',
+        'council_id',
+        'council_conclusion',
         'created_by',
         'updated_by',
     ];
@@ -40,5 +66,10 @@ class ScientificResearchResult extends Model
     {
         return $this->hasMany(ScientificResearchFile::class, 'owner_id')
             ->where('owner_type', 'result');
+    }
+
+    public function council(): BelongsTo
+    {
+        return $this->belongsTo(ScientificResearchCouncil::class, 'council_id');
     }
 }
