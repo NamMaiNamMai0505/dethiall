@@ -1,6 +1,7 @@
 @extends('layouts.admin')
 @section('title','Soạn đề tự luận')
 @section('page-title','Soạn đề tự luận')
+@section('turbo-visit-control','reload')
 @section('content')
 <style>
     .essay-import-panel, form[enctype="multipart/form-data"] { font-size: .9rem; }
@@ -75,7 +76,7 @@
     form[enctype="multipart/form-data"] > div[class*="grid"]:not([class*="border-2"]) { padding: 14px; border: 1px solid #e2e8f0; border-radius: 14px; background: rgba(255,255,255,.72); }
     form[enctype="multipart/form-data"] > label:has(input[type="file"]) { padding: 14px; border: 1px dashed #93c5fd; border-radius: 14px; background: #f8fbff; }
     @media (max-width: 700px) { form[enctype="multipart/form-data"] { grid-template-columns: 1fr; } form[enctype="multipart/form-data"] > [class~="md:col-span-2"], form[enctype="multipart/form-data"] > .md\:col-span-2, form[enctype="multipart/form-data"] > label:has(input[type="file"]) { grid-column: auto; } }
-    form[enctype="multipart/form-data"] > label[data-import-field="duration_minutes"] { grid-column: 1 / -1; max-width: 50%; }
+    form[enctype="multipart/form-data"] > label[data-import-field="duration_minutes"] { grid-column: auto; }
     form[enctype="multipart/form-data"] > label[data-import-field="import_file"], form[enctype="multipart/form-data"] > label[data-import-field="answer_file"] { grid-column: span 1; }
     form[enctype="multipart/form-data"] > button { grid-column: 1 / -1; }
     @media (max-width: 700px) { form[enctype="multipart/form-data"] > label[data-import-field="duration_minutes"], form[enctype="multipart/form-data"] > label[data-import-field="import_file"], form[enctype="multipart/form-data"] > label[data-import-field="answer_file"] { grid-column: auto; max-width: none; } }
@@ -83,9 +84,45 @@
 @include('partials.module-menu', ['module' => 'exam'])
 @if($errors->any())<div class="mb-4 rounded-lg bg-red-50 border border-red-300 text-red-800 px-4 py-3"><b>Không thể xem trước import:</b><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 <x-breadcrumb :items="[['title'=>'Đề thi tự luận','url'=>route(auth()->user()->can('essay-exams.index') ? 'essay-exams.index' : 'essay-exams.mine')],['title'=>'Soạn đề mới']]" />
-<div class="bg-blue-50 border border-blue-200 rounded-xl p-5 mb-5"><h2 class="font-semibold text-lg text-blue-900">Import bộ câu hỏi + đáp án</h2><p class="text-sm text-blue-800 mt-1 mb-3">Chỉ dùng file mẫu Word chuẩn đang được ban hành để import đề. Mã bộ đề TL0001–TL9999 sẽ được cấp tự động khi lưu.</p><div class="flex flex-wrap gap-2 mb-4 text-xs"><span class="font-medium text-blue-900">Tải file mẫu:</span><a class="text-blue-700 hover:underline" href="{{ asset('samples/essay-exam/Đe_dieu_duong_unique.docx') }}" download>Đề điều dưỡng chuẩn</a></div><form method="POST" action="{{ route('essay-exams.import') }}" enctype="multipart/form-data" class="grid md:grid-cols-2 gap-3">@csrf<select name="import_subject_id" required class="border rounded-lg px-3 py-2 bg-white"><option value="">Chọn môn học hiện có</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}">{{ $subject->code }} — {{ $subject->name }}</option>@endforeach</select><input type="number" name="duration_minutes" value="60" min="1" max="600" class="border rounded-lg px-3 py-2 bg-white" placeholder="Thời gian (phút)"><input type="file" name="import_file" required accept=".txt,.csv,.tsv,.doc,.docx" class="border rounded-lg px-3 py-2 bg-white md:col-span-2"><button class="md:col-span-2 justify-self-start px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Import và tạo bản nháp</button></form></div>
+<div class="bg-blue-50 border border-blue-200 rounded-xl p-5 mb-5"><h2 class="font-semibold text-lg text-blue-900">Import bộ câu hỏi + đáp án</h2><p class="text-sm text-blue-800 mt-1 mb-3">Chỉ dùng file mẫu Word chuẩn đang được ban hành để import đề. Mã bộ đề TL0001–TL9999 sẽ được cấp tự động khi lưu.</p><div class="flex flex-wrap gap-2 mb-4 text-xs"><span class="font-medium text-blue-900">Tải file mẫu:</span><a class="text-blue-700 hover:underline" href="{{ asset('samples/essay-exam/Mau_import_chuan.docx') }}" download>Mẫu import chuẩn</a></div><p class="mb-3 text-xs text-blue-800">Giữ nguyên các ô tên và chữ ký trong mẫu; hệ thống tự điền theo tài khoản khi duyệt và in.</p><div class="mb-3 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs text-slate-700"><b>Dạng câu hỏi được hỗ trợ:</b> đặt nhãn <code>[NHIỀU ĐÁP ÁN]</code>, <code>[CHỌN CHỖ TRỐNG]</code>, <code>[ĐIỀN CHỖ TRỐNG]</code>, <code>[ĐÚNG SAI]</code> hoặc <code>[KÉO THẢ]</code> ngay sau số câu. Đáp án nhiều lựa chọn dùng <code>A, C</code>; câu có chỗ trống dùng <code>1=A, 2=B</code>; câu đúng/sai dùng <code>Đúng</code> hoặc <code>Sai</code>.</div><details class="mb-3 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs text-slate-700"><summary class="cursor-pointer font-semibold text-blue-800">Xem mẫu 5 dạng câu hỏi</summary><pre class="mt-2 overflow-x-auto rounded bg-slate-50 p-3 leading-5">Câu 1. [NHIỀU ĐÁP ÁN] Chọn các số nguyên tố.
+A. 2
+B. 4
+C. 5
+D. 9
+ANSWER: A, C
+
+Câu 2. [CHỌN CHỖ TRỐNG] [1] là thủ đô, [2] là cố đô.
+A. Hà Nội
+B. Huế
+ANSWER: 1=A, 2=B
+
+Câu 3. [ĐIỀN CHỖ TRỐNG] Thủ đô Việt Nam là [1].
+ANSWER: Hà Nội
+
+Câu 4. [ĐÚNG SAI] Trái Đất quay quanh Mặt Trời.
+ANSWER: Đúng
+
+Câu 5. [KÉO THẢ] Kéo đáp án: [1] là thủ đô, [2] là cố đô.
+A. Hà Nội
+B. Huế
+ANSWER: 1=A, 2=B</pre></details><div class="mb-4"><a class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700" href="{{ asset('samples/essay-exam/Mau_import_5_dang_trac_nghiem.docx') }}" download><i class="bi bi-download"></i>Tải file Word mẫu 5 dạng câu hỏi</a></div>
+  <p class="mb-3 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs text-slate-700">Để gán mức độ riêng cho từng câu, dùng bảng có cột <code>Dạng | Nội dung | Phương án | Đáp án | Mức độ</code>. Cột mức độ nhận <code>Dễ</code>, <code>Vừa</code> hoặc <code>Khó</code>; câu không ghi mức độ sẽ dùng mức độ chung đã chọn bên dưới.</p>
+  <form method="POST" action="{{ route('essay-exams.import') }}" enctype="multipart/form-data" class="grid md:grid-cols-2 gap-3">
+    @csrf
+    <label class="block text-sm font-bold text-slate-800" data-import-field="import_subject_id">Môn học
+      <select name="import_subject_id" data-native-select="1" required class="border rounded-lg px-3 py-2 bg-white"><option value="">Chọn môn học hiện có</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}">{{ $subject->code }} — {{ $subject->name }}</option>@endforeach</select>
+    </label>
+    <label class="block text-sm font-bold text-slate-800" data-import-field="duration_minutes">Thời gian làm bài (phút)
+      <input type="number" name="duration_minutes" value="60" min="1" max="600" class="border rounded-lg px-3 py-2 bg-white" placeholder="Thời gian (phút)">
+    </label>
+    <label class="block text-sm font-bold text-slate-800" data-import-field="import_file">File câu hỏi / bộ đề
+      <input type="file" name="import_file" required accept=".txt,.csv,.tsv,.doc,.docx" class="border rounded-lg px-3 py-2 bg-white md:col-span-2">
+    </label>
+    <button class="md:col-span-2 justify-self-start px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Import và tạo bản nháp</button>
+  </form>
+</div>
  <form method="POST" action="{{ route('essay-exams.store') }}" class="space-y-5" id="exam-form">@csrf
-<div class="bg-white border rounded-xl p-5"><h2 class="font-semibold text-lg mb-4">Thông tin đề</h2><div class="grid md:grid-cols-2 gap-4"><div><label class="block text-sm mb-1">Môn học *</label><select name="subject_id" required class="w-full border rounded-lg px-3 py-2"><option value="">Chọn môn học đã có</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}" @selected(old('subject_id')==$subject->id)>{{ $subject->code }} — {{ $subject->name }}</option>@endforeach</select></div><div><label class="block text-sm mb-1">Thời gian (phút)</label><input type="number" name="duration_minutes" min="1" max="600" value="{{ old('duration_minutes',60) }}" class="w-full border rounded-lg px-3 py-2"></div></div><label class="block text-sm mt-4 mb-1">Ghi chú</label><textarea name="note" rows="2" class="w-full border rounded-lg px-3 py-2">{{ old('note') }}</textarea></div>
+<div class="bg-white border rounded-xl p-5"><h2 class="font-semibold text-lg mb-4">Thông tin đề</h2><div class="grid md:grid-cols-2 gap-4"><div><label class="block text-sm mb-1">Môn học *</label><select name="subject_id" data-native-select="1" required class="w-full border rounded-lg px-3 py-2"><option value="">Chọn môn học đã có</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}" @selected(old('subject_id')==$subject->id)>{{ $subject->code }} — {{ $subject->name }}</option>@endforeach</select></div><div><label class="block text-sm mb-1">Thời gian (phút)</label><input type="number" name="duration_minutes" min="1" max="600" value="{{ old('duration_minutes',60) }}" class="w-full border rounded-lg px-3 py-2"></div></div><label class="block text-sm mt-4 mb-1">Ghi chú</label><textarea name="note" rows="2" class="w-full border rounded-lg px-3 py-2">{{ old('note') }}</textarea></div>
 <div class="bg-white border rounded-xl p-5"><div class="flex items-center justify-between mb-4"><h2 class="font-semibold text-lg">Câu hỏi và đáp án</h2><button type="button" id="add-question" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200">+ Thêm câu</button></div><div id="questions">@for($i=0;$i<3;$i++)<div class="question border rounded-lg p-4 mb-3"><div class="flex justify-between mb-2"><strong>Câu <span class="number">{{ $i+1 }}</span></strong><button type="button" class="remove text-red-600 {{ $i<1?'hidden':'' }}">Xóa</button></div><textarea name="questions[{{ $i }}][content]" required rows="3" class="w-full border rounded px-3 py-2 mb-2" placeholder="Nội dung câu hỏi..."></textarea><textarea name="questions[{{ $i }}][answer]" rows="2" class="w-full border rounded px-3 py-2 mb-2" placeholder="Đáp án / hướng dẫn chấm..."></textarea><input name="questions[{{ $i }}][points]" type="number" step="0.25" min="0" value="1" class="border rounded px-3 py-2 w-32" placeholder="Điểm"></div>@endfor</div></div><div class="flex justify-end gap-3"><a href="{{ route('essay-exams.index') }}" class="px-4 py-2 border rounded-lg">Hủy</a><button class="px-5 py-2 rounded-lg bg-blue-600 text-white">Lưu bản nháp</button></div></form>
 <script>const box=document.getElementById('questions');function renumber(){[...box.querySelectorAll('.question')].forEach((el,i)=>{el.querySelector('.number').textContent=i+1;el.querySelectorAll('[name]').forEach(x=>x.name=x.name.replace(/questions\[\d+\]/,'questions['+i+']'))})}[...box.querySelectorAll('.remove')].forEach(b=>b.onclick=()=>{b.closest('.question').remove();renumber()});document.getElementById('add-question').onclick=()=>{const i=box.children.length;const el=document.createElement('div');el.className='question border rounded-lg p-4 mb-3';el.innerHTML='<div class="flex justify-between mb-2"><strong>Câu <span class="number">'+(i+1)+'</span></strong><button type="button" class="remove text-red-600">Xóa</button></div><textarea name="questions['+i+'][content]" required rows="3" class="w-full border rounded px-3 py-2 mb-2" placeholder="Nội dung câu hỏi..."></textarea><textarea name="questions['+i+'][answer]" rows="2" class="w-full border rounded px-3 py-2 mb-2" placeholder="Đáp án / hướng dẫn chấm..."></textarea><input name="questions['+i+'][points]" type="number" step="0.25" min="0" value="1" class="border rounded px-3 py-2 w-32">';el.querySelector('.remove').onclick=()=>{el.remove();renumber()};box.append(el)};
 const cancelLink = document.querySelector('#exam-form a[href="{{ route('essay-exams.index') }}"]');
@@ -94,28 +131,20 @@ if (cancelLink && @json(! auth()->user()->can('essay-exams.index'))) cancelLink.
 <script>
 const importForm = document.querySelector('form[action="{{ route('essay-exams.import') }}"]');
 const actualImportForm = importForm || [...document.querySelectorAll('form')].find(f => f.querySelector('input[name="import_file"]'));
-document.querySelectorAll('#exam-form select[name="subject_id"], [name="import_subject_id"]').forEach(select => select.dataset.nativeSelect = '1');
 if (actualImportForm) {
-  const importLabels = {import_subject_id:'Môn học', duration_minutes:'Thời gian làm bài (phút)', import_file:'File câu hỏi / bộ đề'};
-  Object.entries(importLabels).forEach(([name, text]) => {
-    const field = actualImportForm.querySelector('[name="'+name+'"]');
-    if (!field || field.closest('label')) return;
-     const label = document.createElement('label'); label.className = 'block text-sm font-bold text-slate-800'; label.dataset.importField = name; label.textContent = text;
-    field.parentNode.insertBefore(label, field); label.appendChild(field);
-  });
   const metadata = document.createElement('div');
   metadata.className = 'md:col-span-2 grid md:grid-cols-4 gap-3';
   metadata.innerHTML = '<label class="block text-sm font-bold text-black">Năm học<input name="academic_year" required maxlength="20" placeholder="Ví dụ: 2025-2026" class="mt-1 w-full border rounded-lg px-3 py-2 text-black font-semibold"></label>'
     + '<label class="block text-sm font-bold text-black">Học kỳ<input name="semester" type="text" required maxlength="30" placeholder="Ví dụ: 1, 2, Hè, HK phụ" class="mt-1 w-full border rounded-lg px-3 py-2 text-black font-semibold"></label>'
     + '<label class="block text-sm font-bold text-black">Mức độ<select name="difficulty" required class="mt-1 w-full border rounded-lg px-3 py-2 text-black font-semibold"><option value="">Chọn mức độ</option><option value="Dễ">Dễ</option><option value="Vừa">Vừa</option><option value="Khó">Khó</option></select></label>'
-    + '<label class="block text-sm font-bold text-black">Dạng đề<select name="exam_type" required class="mt-1 w-full border rounded-lg px-3 py-2 text-black font-semibold"><option value="Tự luận">Tự luận</option><option value="Tích hợp">Tích hợp</option></select></label>';
+    + '<label class="block text-sm font-bold text-black">Dạng đề<select name="exam_type" required class="mt-1 w-full border rounded-lg px-3 py-2 text-black font-semibold"><option value="Tự luận">Tự luận</option><option value="Trắc nghiệm">Trắc nghiệm</option></select></label>';
   const submitButton = actualImportForm.querySelector('button');
   const importExamType = metadata.querySelector('[name="exam_type"]')?.closest('label');
   const importTypeBox = document.createElement('div');
   importTypeBox.className = 'md:col-span-2 rounded-xl border-2 border-blue-300 bg-blue-50 p-4';
   if (importExamType) { importTypeBox.appendChild(importExamType); }
-  const firstImportField = actualImportForm.querySelector('[name="import_subject_id"]')?.closest('label');
-  if (firstImportField) { actualImportForm.insertBefore(importTypeBox, firstImportField); actualImportForm.insertBefore(metadata, firstImportField); }
+  const firstImportField = actualImportForm.querySelector('label[data-import-field="import_subject_id"]');
+  if (firstImportField?.parentElement === actualImportForm) { actualImportForm.insertBefore(importTypeBox, firstImportField); actualImportForm.insertBefore(metadata, firstImportField); }
   else if (submitButton) { actualImportForm.insertBefore(importTypeBox, submitButton); actualImportForm.insertBefore(metadata, submitButton); }
 }
 if (actualImportForm && !importForm) {
@@ -241,7 +270,7 @@ document.querySelectorAll('[name="exam_type"]').forEach((select) => {
       const title = button.querySelector('.type-title');
       const help = button.querySelector('.type-help');
       if (index === 0) { if (title) title.textContent = 'Tự luận'; if (help) help.textContent = 'Câu hỏi và hướng dẫn chấm'; }
-      if (index === 1) { if (title) title.textContent = 'Tích hợp'; if (help) help.textContent = 'Trắc nghiệm kết hợp tự luận'; }
+      if (index === 1) { if (title) title.textContent = select.form?.action.includes('essay-exams/import') ? 'Trắc nghiệm' : 'Tích hợp'; if (help) help.textContent = select.form?.action.includes('essay-exams/import') ? 'Chọn file cho từng bài học, gộp thành một PDF để duyệt' : 'Trắc nghiệm kết hợp tự luận'; }
     });
   };
   picker.querySelectorAll('.exam-type-option').forEach((button) => button.addEventListener('click', () => { select.value = button.dataset.value; select.dispatchEvent(new Event('change', { bubbles: true })); syncPicker(); }));
@@ -347,15 +376,16 @@ if (examForm) {
  syncLessonVisibility();
  </script>
  <script>
- document.querySelectorAll('.exam-type-picker').forEach((picker) => {
-     const choices = picker.querySelectorAll('.exam-type-option');
-     const labels = [
-         ['Tự luận', 'Câu hỏi và hướng dẫn chấm'],
-         ['Tích hợp', 'Trắc nghiệm kết hợp tự luận'],
+document.querySelectorAll('.exam-type-picker').forEach((picker) => {
+    const choices = picker.querySelectorAll('.exam-type-option');
+    const importPicker = !!picker.closest('form[action*="essay-exams/import"]');
+    const labels = [
+        ['Tự luận', 'Câu hỏi và hướng dẫn chấm'],
+        importPicker ? ['Trắc nghiệm', 'Chọn file cho từng bài học, gộp thành một PDF để duyệt'] : ['Tích hợp', 'Trắc nghiệm kết hợp tự luận'],
      ];
      choices.forEach((choice, index) => {
          if (!labels[index]) return;
-         choice.dataset.value = index === 0 ? 'Tự luận' : 'Tích hợp';
+         choice.dataset.value = index === 0 ? 'Tự luận' : (importPicker ? 'Trắc nghiệm' : 'Tích hợp');
          const title = choice.querySelector('.type-title');
          const help = choice.querySelector('.type-help');
          if (title) title.textContent = labels[index][0];
@@ -496,4 +526,53 @@ if (examForm) {
   refreshClasses();
 })();
 </script>
- @endsection
+<script>
+(() => {
+    const form = document.querySelector('form[action*="essay-exams/import"]');
+    const type = form?.querySelector('[name="exam_type"]');
+    const originalFile = form?.querySelector('[name="import_files[]"]');
+    const lesson = form?.querySelector('[name="import_lesson_id"]');
+    if (!type || !originalFile || !lesson) return;
+    const originalLabel = originalFile.closest('label');
+    const panel = document.createElement('div');
+    panel.className = 'md:col-span-2 rounded-xl border border-blue-200 bg-blue-50 p-4';
+    panel.innerHTML = '<h3 class="font-bold text-blue-950">File trắc nghiệm theo bài học</h3><p class="mt-1 text-sm text-blue-800">Mỗi dòng chọn một bài học và một file. Các dòng được ghép thành một bộ đề PDF để gửi duyệt.</p><div data-mcq-rows class="mt-3 space-y-3"></div><button type="button" data-add-mcq-row class="mt-3 rounded-lg border border-blue-600 bg-white px-4 py-2 font-semibold text-blue-700">+ Thêm bài học</button>';
+    originalLabel?.insertAdjacentElement('afterend', panel);
+    const rows = panel.querySelector('[data-mcq-rows]');
+    const addRow = () => {
+        if (rows.children.length >= 30) return;
+        const row = document.createElement('div');
+        row.className = 'grid gap-2 rounded-lg border bg-white p-3 md:grid-cols-[1fr_1fr_auto]';
+        row.innerHTML = '<select name="mcq_lesson_ids[]" class="rounded-lg border px-3 py-2" aria-label="Chọn bài học"></select><input name="mcq_files[]" type="file" accept=".txt,.csv,.tsv,.doc,.docx" class="min-w-0 rounded-lg border px-3 py-2" aria-label="File trắc nghiệm"><button type="button" class="rounded-lg border px-3 py-2 text-red-700" aria-label="Xóa dòng bài học">Xóa</button>';
+        row.querySelector('button').addEventListener('click', () => { if (rows.children.length > 1) row.remove(); });
+        rows.appendChild(row);
+        refreshLessons();
+    };
+    const refreshLessons = () => {
+        const available = [...lesson.options].filter(option => !option.value || !option.hidden);
+        rows.querySelectorAll('select').forEach(select => {
+            const previous = select.value;
+            select.replaceChildren(...available.map(option => option.cloneNode(true)));
+            select.value = previous;
+        });
+    };
+    panel.querySelector('[data-add-mcq-row]').addEventListener('click', addRow);
+    const sync = () => {
+        const mcq = type.value === 'Trắc nghiệm';
+        panel.hidden = !mcq;
+        originalLabel.hidden = mcq;
+        panel.style.display = mcq ? '' : 'none';
+        if (originalLabel) originalLabel.style.display = mcq ? 'none' : '';
+        originalFile.required = !mcq;
+        originalFile.disabled = mcq;
+        rows.querySelectorAll('select,input').forEach(input => { input.disabled = !mcq; input.required = mcq; });
+        if (mcq) refreshLessons();
+    };
+    addRow();
+    type.addEventListener('change', sync);
+    form.querySelector('[name="import_class_id"]')?.addEventListener('change', () => setTimeout(refreshLessons, 0));
+    form.querySelector('[name="import_subject_id"]')?.addEventListener('change', () => setTimeout(refreshLessons, 0));
+    sync();
+})();
+</script>
+@endsection

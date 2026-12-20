@@ -30,7 +30,7 @@ class LibreOfficeDocumentConverter implements DocumentConverterInterface
             (bool) $destinationPath => $destinationPath,
             default => sys_get_temp_dir(),
         };
-        if (! is_dir($outputDirectory) && ! mkdir($outputDirectory, 0700, true) && ! is_dir($outputDirectory)) {
+        if (! is_dir($outputDirectory) && ! @mkdir($outputDirectory, 0700, true) && ! is_dir($outputDirectory)) {
             throw new \RuntimeException('Không thể tạo thư mục output cho PDF.');
         }
 
@@ -73,7 +73,7 @@ class LibreOfficeDocumentConverter implements DocumentConverterInterface
             }
             if ($destinationIsFile) {
                 $destinationDirectory = dirname($destinationPath);
-                if (! is_dir($destinationDirectory) && ! mkdir($destinationDirectory, 0700, true) && ! is_dir($destinationDirectory)) {
+                if (! is_dir($destinationDirectory) && ! @mkdir($destinationDirectory, 0700, true) && ! is_dir($destinationDirectory)) {
                     throw new \RuntimeException('Không thể tạo thư mục lưu PDF output.');
                 }
                 @unlink($destinationPath);
@@ -144,7 +144,7 @@ class LibreOfficeDocumentConverter implements DocumentConverterInterface
     private function runPhpCliConversion(string $sourcePath, string $destinationPath): Process
     {
         $processTemp = storage_path('app/private/process-temp');
-        if (! is_dir($processTemp) && ! mkdir($processTemp, 0700, true) && ! is_dir($processTemp)) {
+        if (! is_dir($processTemp) && ! @mkdir($processTemp, 0700, true) && ! is_dir($processTemp)) {
             throw new \RuntimeException('Không thể tạo thư mục tạm cho tiến trình chuyển PDF.');
         }
 
@@ -174,10 +174,24 @@ class LibreOfficeDocumentConverter implements DocumentConverterInterface
     private function resolveBinary(): string
     {
         $binary = (string) config('export_templates.converter.binary', 'soffice');
-        if (PHP_OS_FAMILY === 'Windows' && preg_match('/\.exe$/i', $binary)) {
-            $consoleBinary = preg_replace('/\.exe$/i', '.com', $binary);
-            if (is_string($consoleBinary) && is_file($consoleBinary)) {
-                return $consoleBinary;
+        if (PHP_OS_FAMILY === 'Windows') {
+            $candidates = [$binary];
+            if (basename($binary) === 'soffice') {
+                foreach (array_filter([getenv('ProgramFiles'), getenv('ProgramFiles(x86)')]) as $programFiles) {
+                    $candidates[] = $programFiles.'\\LibreOffice\\program\\soffice.com';
+                    $candidates[] = $programFiles.'\\LibreOffice\\program\\soffice.exe';
+                }
+            }
+            foreach ($candidates as $candidate) {
+                if (! is_file($candidate)) {
+                    continue;
+                }
+                $consoleBinary = preg_replace('/\.exe$/i', '.com', $candidate);
+                if (is_string($consoleBinary) && is_file($consoleBinary)) {
+                    return $consoleBinary;
+                }
+
+                return $candidate;
             }
         }
 
@@ -187,12 +201,12 @@ class LibreOfficeDocumentConverter implements DocumentConverterInterface
     private function temporaryProfileDirectory(): string
     {
         $root = storage_path('app/private/libreoffice-profiles');
-        if (! is_dir($root) && ! mkdir($root, 0700, true) && ! is_dir($root)) {
+        if (! is_dir($root) && ! @mkdir($root, 0700, true) && ! is_dir($root)) {
             throw new \RuntimeException('Không thể tạo thư mục profile tạm cho LibreOffice.');
         }
 
         $directory = $root.DIRECTORY_SEPARATOR.'lms-soffice-'.bin2hex(random_bytes(8));
-        if (! mkdir($directory, 0700, true) && ! is_dir($directory)) {
+        if (! @mkdir($directory, 0700, true) && ! is_dir($directory)) {
             throw new \RuntimeException('Không thể tạo profile tạm cho LibreOffice.');
         }
 
@@ -202,12 +216,12 @@ class LibreOfficeDocumentConverter implements DocumentConverterInterface
     private function temporaryOutputDirectory(): string
     {
         $root = storage_path('app/private/libreoffice-conversions');
-        if (! is_dir($root) && ! mkdir($root, 0700, true) && ! is_dir($root)) {
+        if (! is_dir($root) && ! @mkdir($root, 0700, true) && ! is_dir($root)) {
             throw new \RuntimeException('Không thể tạo thư mục tạm cho LibreOffice.');
         }
 
         $directory = $root.DIRECTORY_SEPARATOR.'lms-convert-'.bin2hex(random_bytes(8));
-        if (! mkdir($directory, 0700, true) && ! is_dir($directory)) {
+        if (! @mkdir($directory, 0700, true) && ! is_dir($directory)) {
             throw new \RuntimeException('Không thể tạo thư mục output tạm cho LibreOffice.');
         }
 

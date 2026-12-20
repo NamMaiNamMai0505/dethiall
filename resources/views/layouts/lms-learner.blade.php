@@ -66,7 +66,7 @@
     @include('partials.lms-theme')
     {{-- Tom Select + Flatpickr cho form LMS (dropdown + chọn ngày) --}}
     <link href="https://cdn.jsdelivr.net/npm/tom-select@2.4.1/dist/css/tom-select.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="{{ asset('assets/flatpickr/flatpickr.min.css') }}">
     @stack('styles')
 </head>
 @php
@@ -230,8 +230,8 @@
     @include('partials.ui-motion')
     @include('partials.notification-center')
     @include('partials.turbo-lms')
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/vn.js"></script>
+    <script src="{{ asset('assets/flatpickr/flatpickr.min.js') }}"></script>
+    <script src="{{ asset('assets/flatpickr/l10n/vn.js') }}"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
     @include('partials.tom-select-init')
     @stack('scripts')

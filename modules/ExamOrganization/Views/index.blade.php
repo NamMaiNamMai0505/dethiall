@@ -1,8 +1,13 @@
 @extends('layouts.admin')
 @section('title', 'Tổ chức thi')
 @section('page-title', 'Tổ chức thi')
+@if($section === 'planning')
+@section('turbo-visit-control', 'reload')
+@endif
 @section('content')
-@php($selectedPlan = $selectedPlan ?? null)
+@php
+    $selectedPlan = $selectedPlan ?? null;
+@endphp
 <style>
     .exam-page { max-width:1440px; margin:0 auto; color:#1e293b; }
     .exam-label { display:block; margin-bottom:.4rem; color:#1e293b; font-size:.9rem; font-weight:700; }
@@ -64,6 +69,12 @@
     form.exam-card:has(input[name="process_type"][value="GRADING_DIRECT"]), form.exam-card:has(input[name="process_type"][value="GRADING_PACKET"]), form.exam-card:has(input[name="process_type"][value="GRADING_ROOM"]), form.exam-card:has(input[name="process_type"][value="VERIFY_VIEW"]), form.exam-card:has(input[name="process_type"][value="VERIFY_PRINT"]) { display:none; }
     form:has(input[name="process_type"][value="ROOM_REGISTER"]) { display:none !important; }
     form:has(input[name="process_type"][value="CIPHER"]) { display:none !important; }
+    .exam-actions { display:flex; flex-wrap:wrap; gap:.45rem; align-items:flex-start; }
+    .exam-action-btn { min-height:34px !important; padding:.35rem .7rem; border-radius:.55rem; font-size:.82rem; font-weight:800; }
+    .exam-edit-panel { min-width:320px; max-width:720px; margin-top:.5rem; padding:.85rem; border:1px solid #cbd5e1; border-radius:.7rem; background:#f8fafc; }
+    .exam-inline-edit-row .exam-edit-panel { max-width:none; width:100%; margin:0; border-color:#bfdbfe; background:#eff6ff; }
+    .exam-edit-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
+    .exam-edit-grid .exam-input { min-height:38px; padding:.45rem .6rem; font-size:.86rem; }
 </style>
 <div class="exam-page" data-turbo="false">
 <div class="mb-6 rounded-2xl bg-gradient-to-r from-blue-700 via-blue-600 to-blue-600 p-6 text-white shadow-lg">
@@ -77,7 +88,7 @@
         ['planning','3.1','Lập kế hoạch thi'],['pre_exam','3.2','Xử lý trước khi thi'],['post_exam','3.3','Xử lý sau thi'],
         ['grading','3.4','Nhập và kiểm dò điểm'],['marking_docs','3.5','Tài liệu chấm thi'],['results','3.6','Kết quả thi']
     ] as $item)
-        <a href="{{ route('exam-organization.index',['section'=>$item[0]]) }}" class="exam-card exam-step {{ $section===$item[0]?'active ring-2 ring-blue-500':'' }}"><div class="step-number">{{ $item[1] }}</div><div class="mt-1 text-base font-bold text-slate-800">{{ $item[2] }}</div><div class="mt-2 text-xs text-slate-500">{{ $section===$item[0]?'Đang thao tác':'Mở chức năng' }} <span aria-hidden="true">→</span></div></a>
+        <a href="{{ route('exam-organization.index',['section'=>$item[0]]) }}" @if($item[0] === 'planning') data-turbo="false" @endif class="exam-card exam-step {{ $section===$item[0]?'active ring-2 ring-blue-500':'' }}"><div class="step-number">{{ $item[1] }}</div><div class="mt-1 text-base font-bold text-slate-800">{{ $item[2] }}</div><div class="mt-2 text-xs text-slate-500">{{ $section===$item[0]?'Đang thao tác':'Mở chức năng' }} <span aria-hidden="true">→</span></div></a>
     @endforeach
 </div>
 
@@ -101,12 +112,14 @@
     <button class="md:col-span-2 px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lập kế hoạch thi</button>
 </form>
 @elseif(in_array($section, ['pre_exam','post_exam'], true))
-<form method="GET" class="exam-card exam-plan-picker mb-5"> <input type="hidden" name="section" value="{{ $section }}"><label class="exam-label">Chọn kế hoạch thi 3.1</label><select name="plan_id" onchange="this.form.submit()" required class="exam-input"><option value="">Chọn kỳ thi</option>@foreach($allPlans as $p)<option value="{{ $p->id }}" @selected($selectedPlanId===$p->id)>{{ $p->name }} — {{ $p->class->name ?? '' }} — {{ $p->subject->name ?? '' }}</option>@endforeach</select></form>
+<form method="GET" class="exam-card exam-plan-picker mb-5"> <input type="hidden" name="section" value="{{ $section }}"><label class="exam-label">Chọn kế hoạch thi 3.1</label><select name="plan_id" onchange="this.form.submit()" required class="exam-input"><option value="">Chọn kỳ thi</option>@foreach($allPlans as $p)<option value="{{ $p->id }}" @selected($selectedPlanId===$p->id)>{{ $p->name }} — {{ $p->class->name ?? '' }} — {{ $p->subject->name ?? '' }} — {{ $p->exam_type }} — {{ $p->exam_date?->format('d/m/Y') }}</option>@endforeach</select></form>
 @if($selectedPlanId)
 @if($section === 'pre_exam')
 <div class="exam-guide"><span class="text-xl">ℹ️</span><div><strong>Trình tự xử lý trước khi thi</strong><div class="mt-1 text-sm text-blue-900">Bạn cần <b>đánh số báo danh</b> trước, sau đó <b>đăng ký phòng thi</b> và cuối cùng thực hiện <b>xếp phòng thi</b>.</div></div></div>
-@php($existingProctors = ($selectedPlan?->proctors ?? collect())->values())
-@php($proctorCount = (int) old('proctor_count', max(1, $existingProctors->count() ?: 1)))
+@php
+    $existingProctors = ($selectedPlan?->proctors ?? collect())->values();
+    $proctorCount = (int) old('proctor_count', max(1, $existingProctors->count() ?: 1));
+@endphp
 <form method="POST" action="{{ route('exam-organization.actions.store') }}" class="exam-card mb-5 space-y-4">
     @csrf
     <input type="hidden" name="plan_id" value="{{ $selectedPlanId }}">
@@ -123,7 +136,9 @@
     </div>
     <div class="grid gap-3 md:grid-cols-2" data-proctor-list>
         @for($i = 0; $i < 10; $i++)
-            @php($existingProctor = $existingProctors->get($i))
+            @php
+                $existingProctor = $existingProctors->get($i);
+            @endphp
             <div class="rounded-lg border border-slate-200 bg-slate-50 p-3" data-proctor-row="{{ $i + 1 }}">
                 <p class="mb-2 text-sm font-extrabold text-blue-800">Coi thi {{ $i + 1 }}</p>
                 <label class="exam-label">Cán bộ coi thi</label>
@@ -146,8 +161,55 @@
     <textarea name="note" class="exam-input" placeholder="Ghi chú phân công">{{ old('note') }}</textarea>
     <button class="px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lưu cán bộ coi thi</button>
 </form>
+@php
+    $existingGraders = ($selectedPlan?->graders ?? collect())->values();
+    $graderCount = (int) old('grader_count', max(1, $existingGraders->count() ?: 1));
+@endphp
+<form method="POST" action="{{ route('exam-organization.actions.store') }}" class="exam-card mb-5 space-y-4" id="grader-assignment">
+    @csrf
+    <input type="hidden" name="plan_id" value="{{ $selectedPlanId }}">
+    <input type="hidden" name="action_type" value="ASSIGNMENT">
+    <input type="hidden" name="role" value="GRADER">
+    <h2 class="font-bold text-lg">Phân công giáo viên chấm thi</h2>
+    <p class="exam-help">Nhập số bài dự kiến cho từng giáo viên để xem giờ chuẩn ngay khi phân công. Sau thi, số bài thực tế và giờ chuẩn chính thức được chốt tại mục 3.3 sau khi nhập SBD vắng.</p>
+    <div class="max-w-xs"><label class="exam-label">Số lượng giáo viên chấm thi</label><input type="number" name="grader_count" min="1" max="10" value="{{ $graderCount }}" class="exam-input" data-assignment-count></div>
+    <div class="space-y-3" data-assignment-list>
+        @for($i = 0; $i < 10; $i++)
+            @php
+                $existingGrader = $existingGraders->get($i);
+                $plannedPapers = old("graders.$i.planned_papers", $existingGrader?->planned_papers);
+                $selectedGradingCategory = $gradingCategories->firstWhere('id', old("graders.$i.conversion_category_id", $existingGrader?->conversion_category_id));
+                $estimatedGradingHours = $plannedPapers !== null && $plannedPapers !== '' && $selectedGradingCategory
+                    ? $selectedGradingCategory->calculateHours((int) $plannedPapers)
+                    : null;
+            @endphp
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4" data-assignment-row="{{ $i + 1 }}">
+                <p class="mb-3 text-sm font-extrabold text-blue-800">Giáo viên chấm thi {{ $i + 1 }}</p>
+                <div class="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <div><label class="exam-label">Giáo viên chấm thi</label><select name="graders[{{ $i }}][instructor_id]" class="exam-input" required>
+                        <option value="">Chọn giáo viên</option>
+                        @foreach($instructors as $instructor)
+                            <option value="{{ $instructor->id }}" @selected((int) old("graders.$i.instructor_id", $existingGrader?->instructor_id) === (int) $instructor->id)>{{ $instructor->code }} — {{ $instructor->name }}</option>
+                        @endforeach
+                    </select></div>
+                    <div><label class="exam-label">Hệ số chấm bài</label><select name="graders[{{ $i }}][conversion_category_id]" class="exam-input" data-grading-category required>
+                        <option value="">Chọn danh mục chấm bài</option>
+                        @foreach($gradingCategories as $category)
+                            <option value="{{ $category->id }}" data-coefficient="{{ $category->coefficient }}" @selected((int) old("graders.$i.conversion_category_id", $existingGrader?->conversion_category_id) === (int) $category->id)>{{ $category->code }} — {{ $category->name }} ({{ $category->conversion_value_text }}/bài)</option>
+                        @endforeach
+                    </select></div>
+                    <div><label class="exam-label">Số bài chấm dự kiến</label><input name="graders[{{ $i }}][planned_papers]" value="{{ $plannedPapers }}" type="number" min="0" step="1" class="exam-input" data-planned-papers required></div>
+                    <div class="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3" aria-live="polite"><div class="text-xs font-extrabold uppercase text-blue-700">Giờ chuẩn dự kiến</div><div class="mt-1 text-xl font-extrabold text-blue-700" data-grader-estimate>{{ $estimatedGradingHours === null ? '—' : number_format($estimatedGradingHours, 2, ',', '.').' giờ' }}</div></div>
+                </div>
+                <p class="mt-2 text-xs text-slate-500" data-grader-estimate-detail>{{ $estimatedGradingHours === null ? 'Nhập số bài và chọn hệ số để xem giờ chuẩn dự kiến.' : $plannedPapers.' bài × '.$selectedGradingCategory->conversion_value_text.' giờ/bài' }}</p>
+            </div>
+        @endfor
+    </div>
+    <textarea name="note" class="exam-input" placeholder="Ghi chú phân công">{{ old('note') }}</textarea>
+    <button class="px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lưu giáo viên chấm thi</button>
+</form>
 @elseif($section === 'post_exam')
-<div class="exam-guide"><span class="text-xl">ℹ️</span><div><strong>Trình tự xử lý sau thi</strong><div class="mt-1 text-sm text-blue-900">Bạn cần <b>nhập SBD vắng/PQ</b>, sau đó <b>dồn túi</b> và cuối cùng <b>đánh phách</b>.</div></div></div>
+<div class="exam-guide"><span class="text-xl">ℹ️</span><div><strong>Trình tự xử lý sau thi</strong><div class="mt-1 text-sm text-blue-900">Nhập <b>SBD vắng/PQ</b>, <b>dồn túi</b>, rồi chia số bài cho từng giáo viên để <b>tính giờ chuẩn</b>. Tổng bài thực tế = SBD của lớp − SBD vắng.</div></div></div>
 @endif
 <div class="grid md:grid-cols-2 gap-5">
     @if($section === 'pre_exam')
@@ -160,7 +222,7 @@
  </div>
 @endif
 @else
-<form method="GET" class="exam-card exam-plan-picker mb-5"><input type="hidden" name="section" value="{{ $section }}"><label class="exam-label">Chọn kế hoạch thi 3.1</label><select name="plan_id" onchange="this.form.submit()" required class="exam-input"><option value="">Chọn kỳ thi</option>@foreach($allPlans as $p)<option value="{{ $p->id }}" @selected($selectedPlanId===$p->id)>{{ $p->name }} — {{ $p->class->name ?? '' }} — {{ $p->subject->name ?? '' }}</option>@endforeach</select></form>
+<form method="GET" class="exam-card exam-plan-picker mb-5"><input type="hidden" name="section" value="{{ $section }}"><label class="exam-label">Chọn kế hoạch thi 3.1</label><select name="plan_id" onchange="this.form.submit()" required class="exam-input"><option value="">Chọn kỳ thi</option>@foreach($allPlans as $p)<option value="{{ $p->id }}" @selected($selectedPlanId===$p->id)>{{ $p->name }} — {{ $p->class->name ?? '' }} — {{ $p->subject->name ?? '' }} — {{ $p->exam_type }} — {{ $p->exam_date?->format('d/m/Y') }}</option>@endforeach</select></form>
  @if($selectedPlanId)
  @if($section === 'grading')
  <div class="exam-guide"><span class="text-xl">ℹ️</span><div><strong>Trình tự nhập và kiểm dò điểm</strong><div class="mt-1 text-sm text-blue-900">Chọn cách <b>nhập điểm</b>, lưu bảng điểm rồi thực hiện <b>kiểm dò điểm</b>.</div></div></div>
@@ -184,33 +246,232 @@
 @endif
 @endif
 
-<div class="exam-card overflow-auto mt-6"><h2 class="font-bold text-lg mb-3">Danh sách kế hoạch thi</h2><table class="w-full min-w-[1100px] text-sm"><thead><tr class="border-b"><th class="text-left p-2">Kỳ thi</th><th class="text-left p-2">Hệ / Ngành</th><th class="text-left p-2">Môn</th><th class="text-left p-2">Lớp</th><th class="text-left p-2">Lần thi</th><th class="text-left p-2">Cán bộ coi thi</th><th class="text-left p-2">Dạng đề</th><th class="text-left p-2">Ngày thi</th><th class="text-left p-2">Giờ thi</th></tr></thead><tbody>@forelse($plans as $p)<tr class="border-b align-top"><td class="p-2">{{ $p->name }}</td><td class="p-2"><div>{{ $p->trainingSystem?->name ?? $p->class?->specialization?->trainingSystem?->name ?? '—' }}</div><div class="text-xs text-slate-500">{{ $p->specialization?->name ?? $p->class?->specialization?->name ?? '—' }}</div></td><td class="p-2">{{ $p->subject->name ?? '—' }}</td><td class="p-2">{{ $p->class->name ?? '—' }}</td><td class="p-2">Lần {{ $p->exam_attempt ?? 1 }}</td><td class="p-2">@forelse($p->proctors as $proctor)<div class="mb-1"><b>{{ $proctor->name }}</b>: {{ $proctor->instructor?->name ?? '—' }} @if($proctor->conversionCategory)<span class="text-xs text-blue-700">· {{ $proctor->conversionCategory->name }} ({{ number_format((float) $proctor->converted_hours, 2) }} giờ)</span>@endif</div>@empty<span class="text-slate-400">Chưa phân công</span>@endforelse</td><td class="p-2">{{ $p->exam_type }}</td><td class="p-2">{{ $p->exam_date?->format('d/m/Y') }}</td><td class="p-2 font-semibold">{{ $p->exam_time ? \Illuminate\Support\Carbon::parse($p->exam_time)->format('H:i') : '—' }}</td></tr>@empty<tr><td colspan="9" class="p-5 text-center">Chưa có kế hoạch.</td></tr>@endforelse</tbody></table></div>
+@if($section === 'planning')
+<div class="exam-card overflow-auto mt-6">
+    <h2 class="font-bold text-lg mb-3">Danh sách kế hoạch thi</h2>
+    <table class="w-full min-w-[1320px] text-sm">
+        <thead>
+            <tr class="border-b">
+                <th class="text-left p-2">Kỳ thi</th><th class="text-left p-2">Hệ / Ngành</th><th class="text-left p-2">Môn</th><th class="text-left p-2">Lớp</th><th class="text-left p-2">Lần thi</th><th class="text-left p-2">Cán bộ coi thi / Giáo viên chấm thi</th><th class="text-left p-2">Dạng đề</th><th class="text-left p-2">Ngày thi</th><th class="text-left p-2">Giờ thi</th><th class="text-left p-2">Thao tác</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($plans as $p)
+            <tr class="border-b align-top">
+                <td class="p-2">{{ $p->name }}</td>
+                <td class="p-2"><div>{{ $p->trainingSystem?->name ?? $p->class?->specialization?->trainingSystem?->name ?? '—' }}</div><div class="text-xs text-slate-500">{{ $p->specialization?->name ?? $p->class?->specialization?->name ?? '—' }}</div></td>
+                <td class="p-2">{{ $p->subject->name ?? '—' }}</td>
+                <td class="p-2">{{ $p->class->name ?? '—' }}</td>
+                <td class="p-2">Lần {{ $p->exam_attempt ?? 1 }}</td>
+                <td class="p-2">
+                    @foreach($p->proctors as $proctor)
+                        <div class="mb-2">
+                            <b>{{ $proctor->name }}</b>: {{ $proctor->instructor?->name ?? '—' }}
+                            @if($proctor->conversionCategory)<span class="text-xs text-blue-700">· {{ $proctor->conversionCategory->name }} ({{ number_format((float) $proctor->converted_hours, 2) }} giờ)</span>@endif
+                            <form method="POST" action="{{ route('exam-organization.actions.destroy', $proctor) }}" class="inline" onsubmit="return confirm('Xóa phân công này?')">@csrf @method('DELETE')<button class="exam-action-btn border border-red-300 text-red-700">Xóa</button></form>
+                        </div>
+                    @endforeach
+                    @foreach($p->graders as $grader)
+                        <div class="mb-2"><b>{{ $grader->name }}</b>: {{ $grader->instructor?->name ?? '—' }}
+                            <span class="text-xs text-blue-700">· {{ $grader->conversionCategory?->name ?? '—' }}@if($grader->planned_papers !== null) · Dự kiến {{ $grader->planned_papers }} bài ({{ number_format($grader->conversionCategory?->calculateHours((int) $grader->planned_papers) ?? 0, 2) }} giờ)@endif @if($grader->converted_hours !== null) · Thực tế {{ $grader->graded_papers ?? 0 }} bài, {{ number_format((float) $grader->converted_hours, 2) }} giờ chuẩn @else · Chưa chốt giờ thực tế @endif</span>
+                            <form method="POST" action="{{ route('exam-organization.actions.destroy', $grader) }}" class="inline" onsubmit="return confirm('Xóa phân công này?')">@csrf @method('DELETE')<button class="exam-action-btn border border-red-300 text-red-700">Xóa</button></form>
+                        </div>
+                    @endforeach
+                    @if($p->proctors->isEmpty() && $p->graders->isEmpty())<span class="text-slate-400">Chưa phân công</span>@endif
+                </td>
+                <td class="p-2">{{ $p->exam_type }}</td>
+                <td class="p-2">{{ $p->exam_date?->format('d/m/Y') }}</td>
+                <td class="p-2 font-semibold">{{ $p->exam_time ? \Illuminate\Support\Carbon::parse($p->exam_time)->format('H:i') : '—' }}</td>
+                <td class="p-2">
+                    <div class="exam-actions">
+                        <details>
+                            <summary class="exam-action-btn cursor-pointer border border-blue-300 text-blue-700">Sửa</summary>
+                            <form method="POST" action="{{ route('exam-organization.plans.update', $p) }}" class="exam-edit-panel">
+                                @csrf @method('PATCH')
+                                <div class="exam-edit-grid">
+                                    <label class="exam-label">Loại kỳ thi<select name="exam_category" class="exam-input"><option value="REGULAR" @selected($p->exam_category==='REGULAR')>Kiểm tra thường xuyên</option><option value="PERIODIC" @selected($p->exam_category==='PERIODIC')>Kiểm tra định kỳ</option><option value="FINAL_1" @selected($p->exam_category==='FINAL_1')>Thi kết thúc môn lần 1</option><option value="FINAL_2" @selected($p->exam_category==='FINAL_2')>Thi kết thúc môn lần 2</option><option value="OTHER" @selected($p->exam_category==='OTHER')>Khác</option></select></label>
+                                    <label class="exam-label">Tên khác<input name="custom_exam_name" value="{{ $p->exam_category === 'OTHER' ? $p->name : '' }}" class="exam-input"></label>
+                                    <label class="exam-label">Lần thi<input name="exam_attempt" type="number" min="1" max="3" value="{{ $p->exam_attempt ?? 1 }}" class="exam-input"></label>
+                                    <label class="exam-label">Dạng đề<select name="exam_type" class="exam-input"><option @selected($p->exam_type==='TRẮC NGHIỆM')>TRẮC NGHIỆM</option><option @selected($p->exam_type==='THỰC HÀNH')>THỰC HÀNH</option><option @selected($p->exam_type==='TỰ LUẬN')>TỰ LUẬN</option></select></label>
+                                    <label class="exam-label">Hệ đào tạo<select name="training_system_id" class="exam-input">@foreach($trainingSystems as $system)<option value="{{ $system->id }}" @selected((int) $p->training_system_id === (int) $system->id || (! $p->training_system_id && (int) $p->class?->specialization?->training_system_id === (int) $system->id))>{{ $system->name }}</option>@endforeach</select></label>
+                                    <label class="exam-label">Ngành đào tạo<select name="specialization_id" class="exam-input">@foreach($specializations as $specialization)<option value="{{ $specialization->id }}" @selected((int) $p->specialization_id === (int) $specialization->id || (! $p->specialization_id && (int) $p->class?->specialization_id === (int) $specialization->id))>{{ $specialization->selection_label ?? $specialization->name }}</option>@endforeach</select></label>
+                                    <label class="exam-label">Lớp thi<select name="class_id" class="exam-input">@foreach($classes as $class)<option value="{{ $class->id }}" @selected((int) $p->class_id === (int) $class->id)>{{ $class->code ? $class->code.' — ' : '' }}{{ $class->name }}</option>@endforeach</select></label>
+                                    <label class="exam-label">Môn thi<select name="subject_id" class="exam-input">@foreach($subjects as $subject)<option value="{{ $subject->id }}" @selected((int) $p->subject_id === (int) $subject->id)>{{ $subject->code ? $subject->code.' — ' : '' }}{{ $subject->name }}</option>@endforeach</select></label>
+                                    <label class="exam-label">Ngày thi<input type="date" name="exam_date" value="{{ $p->exam_date?->format('Y-m-d') }}" class="exam-input"></label>
+                                    <label class="exam-label">Giờ thi<input type="time" name="exam_time" value="{{ $p->exam_time ? \Illuminate\Support\Carbon::parse($p->exam_time)->format('H:i') : '' }}" class="exam-input"></label>
+                                    <label class="exam-label">Trạng thái<input name="status" value="{{ $p->status }}" class="exam-input"></label>
+                                    <input type="hidden" name="exam_form" value="{{ $p->exam_form ?? $p->exam_type }}">
+                                    <textarea name="note" class="exam-input" placeholder="Ghi chú">{{ $p->note }}</textarea>
+                                </div>
+                                <button class="mt-3 exam-action-btn bg-blue-600 text-white">Lưu sửa</button>
+                            </form>
+                        </details>
+                        <form method="POST" action="{{ route('exam-organization.plans.destroy', $p) }}" onsubmit="return confirm('Xóa kế hoạch này và dữ liệu liên quan?')">@csrf @method('DELETE')<button class="exam-action-btn border border-red-300 text-red-700">Xóa</button></form>
+                    </div>
+                </td>
+            </tr>
+            @empty
+            <tr><td colspan="10" class="p-5 text-center">Chưa có kế hoạch.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
+</div>
+@endif
 @if($section === 'grading' && $selectedPlanId)
+@php
+    $gradingLogs = $allGradingLogs ?? collect();
+    $selectedPlanHasSavedScores = $gradingLogs->contains(fn ($log) => (int) $log->plan_id === (int) $selectedPlanId);
+    $showScoreEntry = ! $selectedPlanHasSavedScores || request()->boolean('show_score_entry');
+@endphp
 <div class="exam-card mt-6">
     <h2 class="text-xl font-bold text-slate-900 mb-1">Bảng nhập điểm</h2>
-    <p class="text-sm text-slate-500 mb-4">Chọn phạm vi nhập điểm. Sau khi nhập xong từng dòng, bấm <b>Lưu bảng điểm</b>.</p>
-    <form method="GET" class="grid md:grid-cols-3 gap-3 mb-5"><input type="hidden" name="section" value="grading"><input type="hidden" name="plan_id" value="{{ $selectedPlanId }}"><div><label class="exam-label">Cách nhập điểm</label><select name="grading_mode" onchange="this.form.submit()" class="exam-input"><option value="direct" @selected($gradingMode==='direct')>Trực tiếp trên danh sách</option><option value="room" @selected($gradingMode==='room')>Theo phòng thi</option><option value="packet" @selected($gradingMode==='packet')>Theo túi</option></select></div><div><label class="exam-label">Phòng thi</label><select name="room_name" onchange="this.form.submit()" class="exam-input" @disabled($gradingMode!=='room')><option value="">Chọn phòng thi</option>@foreach($rooms as $room)<option value="{{ $room }}" @selected($gradingRoom===$room)>{{ $room }}</option>@endforeach</select></div><div><label class="exam-label">Túi</label><select name="packet_number" onchange="this.form.submit()" class="exam-input" @disabled($gradingMode!=='packet')><option value="">Chọn túi</option>@foreach($packets as $packet)<option value="{{ $packet }}" @selected($gradingPacket===$packet)>{{ $packet }}</option>@endforeach</select></div></form>
+    <p class="text-sm text-slate-500 mb-4">
+        @if($showScoreEntry)
+            Chọn phạm vi nhập điểm. Sau khi nhập xong từng dòng, bấm <b>Lưu bảng điểm</b>.
+        @else
+            Bảng điểm đã được lưu. Dùng phần <b>Nhật ký nhập điểm</b> bên dưới để xem hoặc in bảng điểm.
+        @endif
+    </p>
+    @if(! $showScoreEntry)
+        <a href="{{ request()->fullUrlWithQuery(['show_score_entry' => 1]) }}" class="inline-flex px-4 py-2 rounded-lg border border-blue-300 text-blue-700 font-bold">Sửa / nhập lại bảng điểm</a>
+    @endif
+    @if($showScoreEntry)
+    <form method="GET" class="grid md:grid-cols-4 gap-3 mb-5"><input type="hidden" name="section" value="grading"><input type="hidden" name="plan_id" value="{{ $selectedPlanId }}"><div><label class="exam-label">Cách nhập điểm</label><select name="grading_mode" onchange="this.form.submit()" class="exam-input"><option value="direct" @selected($gradingMode==='direct')>Trực tiếp trên danh sách</option><option value="room" @selected($gradingMode==='room')>Theo phòng thi</option><option value="packet" @selected($gradingMode==='packet')>Theo túi</option></select></div><div><label class="exam-label">Lớp nhập điểm</label><select name="grading_class_id" onchange="this.form.submit()" class="exam-input"><option value="">Chọn lớp trong kỳ thi</option>@foreach($gradingClassOptions as $classOption)<option value="{{ $classOption->id }}" @selected((int) $gradingClassId === (int) $classOption->id)>{{ $classOption->code ? $classOption->code.' — ' : '' }}{{ $classOption->name }}</option>@endforeach</select></div><div><label class="exam-label">Phòng thi</label><select name="room_name" onchange="this.form.submit()" class="exam-input" @disabled($gradingMode!=='room')><option value="">Chọn phòng thi</option>@foreach($rooms as $room)<option value="{{ $room }}" @selected($gradingRoom===$room)>{{ $room }}</option>@endforeach</select></div><div><label class="exam-label">Túi</label><select name="packet_number" onchange="this.form.submit()" class="exam-input" @disabled($gradingMode!=='packet')><option value="">Chọn túi</option>@foreach($packets as $packet)<option value="{{ $packet }}" @selected($gradingPacket===$packet)>{{ $packet }}</option>@endforeach</select></div></form>
     @if($gradingMode==='direct' || ($gradingMode==='room' && $gradingRoom) || ($gradingMode==='packet' && $gradingPacket))
-    <form method="POST" action="{{ route('exam-organization.process') }}">@csrf<input type="hidden" name="plan_id" value="{{ $selectedPlanId }}"><input type="hidden" name="process_type" value="{{ $gradingMode==='direct' ? 'GRADING_DIRECT' : ($gradingMode==='room' ? 'GRADING_ROOM' : 'GRADING_PACKET') }}"><div class="overflow-x-auto border rounded-lg"><table class="w-full text-sm"><thead class="bg-slate-100"><tr><th class="p-3 text-left">STT</th><th class="p-3 text-left">SBD</th><th class="p-3 text-left">Họ và tên</th><th class="p-3 text-left">Lớp</th><th class="p-3 text-left">Phòng / Túi</th><th class="p-3 text-left">Điểm</th></tr></thead><tbody>@forelse($candidates as $i=>$candidate)<tr class="border-t"><td class="p-3">{{ $i+1 }}</td><td class="p-3 font-bold">{{ $candidate->candidate_number }}</td><td class="p-3">{{ $candidate->student_name }}</td><td class="p-3">{{ $candidate->class_name }}</td><td class="p-3">{{ $candidate->room_name ?? $candidate->packet_number ?? '—' }}</td><td class="p-3"><input name="scores[{{ $candidate->id }}]" value="{{ $candidate->score }}" type="number" step="0.01" min="0" max="10" class="exam-input max-w-32" placeholder="Nhập điểm"></td></tr>@empty<tr><td colspan="6" class="p-6 text-center text-slate-500">Chưa có danh sách học viên. Hãy đánh SBD ở mục 3.2 trước.</td></tr>@endforelse</tbody></table></div><button class="mt-4 px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lưu bảng điểm</button></form>
+    <form method="POST" action="{{ route('exam-organization.process') }}">@csrf<input type="hidden" name="plan_id" value="{{ $selectedPlanId }}"><input type="hidden" name="process_type" value="{{ $gradingMode==='direct' ? 'GRADING_DIRECT' : ($gradingMode==='room' ? 'GRADING_ROOM' : 'GRADING_PACKET') }}"><div class="overflow-x-auto border rounded-lg"><table class="w-full text-sm"><thead class="bg-slate-100"><tr><th class="p-3 text-left">STT</th><th class="p-3 text-left">SBD</th><th class="p-3 text-left">Họ và tên</th><th class="p-3 text-left">Lớp</th><th class="p-3 text-left">Phòng / Túi</th><th class="p-3 text-left">Điểm</th><th class="p-3 text-left">Thao tác</th></tr></thead><tbody>@forelse($candidates as $i=>$candidate)<tr class="border-t"><td class="p-3">{{ $i+1 }}</td><td class="p-3 font-bold">{{ $candidate->candidate_number }}</td><td class="p-3">{{ $candidate->student_name }}</td><td class="p-3">{{ $candidate->class_name }}</td><td class="p-3">{{ $candidate->room_name ?? $candidate->packet_number ?? '—' }}</td><td class="p-3"><input name="scores[{{ $candidate->id }}]" value="{{ $candidate->score }}" type="number" step="0.01" min="0" max="10" class="exam-input max-w-32" placeholder="Nhập điểm"></td><td class="p-3"><div class="exam-actions"><details><summary class="exam-action-btn cursor-pointer border border-blue-300 text-blue-700">Sửa</summary><div class="exam-edit-panel"><div class="exam-edit-grid"><label class="exam-label">Mã HV<input form="candidate-update-{{ $candidate->id }}" name="student_code" value="{{ $candidate->student_code }}" class="exam-input"></label><label class="exam-label">Họ tên<input form="candidate-update-{{ $candidate->id }}" name="student_name" value="{{ $candidate->student_name }}" class="exam-input"></label><label class="exam-label">Lớp<input form="candidate-update-{{ $candidate->id }}" name="class_name" value="{{ $candidate->class_name }}" class="exam-input"></label><label class="exam-label">SBD<input form="candidate-update-{{ $candidate->id }}" name="candidate_number" value="{{ $candidate->candidate_number }}" class="exam-input"></label><label class="exam-label">Phòng<input form="candidate-update-{{ $candidate->id }}" name="room_name" value="{{ $candidate->room_name }}" class="exam-input"></label><label class="exam-label">Túi<input form="candidate-update-{{ $candidate->id }}" name="packet_number" value="{{ $candidate->packet_number }}" class="exam-input"></label><label class="exam-label">Số ghế<input form="candidate-update-{{ $candidate->id }}" name="seat_number" value="{{ $candidate->seat_number }}" class="exam-input"></label><label class="exam-label">Số phách<input form="candidate-update-{{ $candidate->id }}" name="cipher_number" value="{{ $candidate->cipher_number }}" class="exam-input"></label><label class="exam-label">Điểm<input form="candidate-update-{{ $candidate->id }}" name="score" value="{{ $candidate->score }}" type="number" step="0.01" min="0" max="10" class="exam-input"></label><label class="exam-label">Vắng<input form="candidate-update-{{ $candidate->id }}" name="absent" type="checkbox" value="1" @checked($candidate->absent)></label></div><button type="submit" form="candidate-update-{{ $candidate->id }}" class="mt-3 exam-action-btn bg-blue-600 text-white">Lưu</button></div></details><button type="submit" form="candidate-delete-{{ $candidate->id }}" class="exam-action-btn border border-red-300 text-red-700">Xóa</button></div></td></tr>@empty<tr><td colspan="7" class="p-6 text-center text-slate-500">Chưa có danh sách học viên. Hãy đánh SBD ở mục 3.2 trước.</td></tr>@endforelse</tbody></table></div><button class="mt-4 px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lưu bảng điểm</button></form>
+    @foreach($candidates as $candidate)
+    <form id="candidate-update-{{ $candidate->id }}" method="POST" action="{{ route('exam-organization.candidates.update', $candidate) }}" class="hidden">@csrf @method('PATCH')</form>
+    <form id="candidate-delete-{{ $candidate->id }}" method="POST" action="{{ route('exam-organization.candidates.destroy', $candidate) }}" onsubmit="return confirm('Xóa học viên này khỏi danh sách thi?')" class="hidden">@csrf @method('DELETE')</form>
+    @endforeach
      @endif
-     @php($gradingLogs = $allGradingLogs ?? collect())
+     @endif
      @if($gradingLogs->count())
      <div class="exam-card mt-5 overflow-auto">
          <h2 class="font-bold text-lg mb-1">Nhật ký nhập điểm</h2>
          <p class="exam-help mb-3">Bảng điểm chỉ được xem hoặc in sau khi đã bấm lưu.</p>
-         <table class="w-full text-sm"><thead><tr><th class="text-left p-3">Tên kỳ thi</th><th class="text-left p-3">Lớp</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Xem bảng điểm</th><th class="text-left p-3">In bảng điểm</th></tr></thead><tbody>@foreach($gradingLogs as $gradingLog)<tr class="border-t"><td class="p-3">{{ $gradingLog->plan->name ?? '—' }}</td><td class="p-3">{{ $gradingLog->plan->class->name ?? '—' }}</td><td class="p-3">{{ $gradingLog->plan->subject->name ?? '—' }}</td><td class="p-3"><button type="button" data-view-score data-plan-id="{{ $gradingLog->plan_id }}" class="px-3 py-2 rounded-lg border border-blue-300 text-blue-700 font-bold">Xem bảng điểm</button></td><td class="p-3"><button type="button" data-print-score data-plan-id="{{ $gradingLog->plan_id }}" class="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold">In bảng điểm</button></td></tr>@endforeach</tbody></table>
+         <table class="w-full text-sm"><thead><tr><th class="text-left p-3">Tên kỳ thi</th><th class="text-left p-3">Lớp</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Xem bảng điểm</th><th class="text-left p-3">In bảng điểm</th><th class="text-left p-3">Thao tác</th></tr></thead><tbody>@foreach($gradingLogs as $gradingLog)<tr class="border-t"><td class="p-3">{{ $gradingLog->plan->name ?? '—' }}</td><td class="p-3">{{ $gradingLog->plan->class->name ?? '—' }}</td><td class="p-3">{{ $gradingLog->plan->subject->name ?? '—' }}</td><td class="p-3"><button type="button" data-view-score data-plan-id="{{ $gradingLog->plan_id }}" class="px-3 py-2 rounded-lg border border-blue-300 text-blue-700 font-bold">Xem bảng điểm</button></td><td class="p-3"><button type="button" data-print-score data-plan-id="{{ $gradingLog->plan_id }}" class="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold">In bảng điểm</button></td><td class="p-3"><div class="exam-actions"><details><summary class="exam-action-btn cursor-pointer border border-blue-300 text-blue-700">Sửa</summary><form method="POST" action="{{ route('exam-organization.logs.update', $gradingLog) }}" class="exam-edit-panel">@csrf @method('PATCH')<input type="hidden" name="process_type" value="{{ $gradingLog->process_type }}"><label class="exam-label">Phương thức<input name="method" value="{{ $gradingLog->method }}" class="exam-input"></label><button class="mt-2 exam-action-btn bg-blue-600 text-white">Lưu</button></form></details><form method="POST" action="{{ route('exam-organization.logs.destroy', $gradingLog) }}" onsubmit="return confirm('Xóa nhật ký nhập điểm này?')">@csrf @method('DELETE')<button class="exam-action-btn border border-red-300 text-red-700">Xóa</button></form></div></td></tr>@endforeach</tbody></table>
      </div>
      @endif
  </div>
  @endif
 @if($section === 'post_exam' && $selectedPlanId)
-<form method="POST" action="{{ route('exam-organization.process') }}" class="exam-card mt-5">@csrf<input type="hidden" name="plan_id" value="{{ $selectedPlanId }}"><input type="hidden" name="process_type" value="PACKET"><h2 class="font-bold text-lg mb-3">Dồn túi / Đánh phách</h2><div class="space-y-4"></div><button class="mt-3 px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lưu dồn túi / đánh phách</button></form>
+<form method="POST" action="{{ route('exam-organization.process') }}" class="exam-card mt-5 space-y-4">@csrf
+    <input type="hidden" name="plan_id" value="{{ $selectedPlanId }}">
+    <input type="hidden" name="process_type" value="PACKET">
+    <div>
+        <h2 class="font-bold text-lg mb-1">Dồn túi theo đề đã bốc</h2>
+        <p class="exam-help">Hệ thống đối chiếu kế hoạch 3.1 gồm dạng đề, hệ/ngành, lớp, môn và ngày thi để lấy đúng đề chẵn/lẻ đã bốc trong ngân hàng đề.</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+        <div><b>Kế hoạch:</b> {{ $selectedPlan?->name ?? '—' }} · {{ $selectedPlan?->exam_type ?? '—' }} · {{ $selectedPlan?->exam_date?->format('d/m/Y') ?? '—' }}</div>
+        <div><b>Hệ / ngành:</b> {{ $selectedPlan?->trainingSystem?->name ?? $selectedPlan?->class?->specialization?->trainingSystem?->name ?? '—' }} / {{ $selectedPlan?->specialization?->name ?? $selectedPlan?->class?->specialization?->name ?? '—' }}</div>
+        <div><b>Lớp / môn:</b> {{ $selectedPlan?->class?->name ?? '—' }} / {{ $selectedPlan?->subject?->name ?? '—' }}</div>
+    </div>
+    <div class="grid gap-3 md:grid-cols-2">
+        <div class="rounded-lg border {{ ($selectedPlanDrawsByType ?? collect())->has('EVEN') ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50' }} p-3 text-sm">
+            <p class="font-extrabold {{ ($selectedPlanDrawsByType ?? collect())->has('EVEN') ? 'text-emerald-800' : 'text-amber-800' }}">Đề chẵn</p>
+            @if(($selectedPlanDrawsByType ?? collect())->has('EVEN'))
+                <p class="mt-1 font-semibold text-slate-800">{{ $selectedPlanDrawsByType['EVEN']->draw_code }} · {{ $selectedPlanDrawsByType['EVEN']->exam?->code }}-D{{ str_pad((string) $selectedPlanDrawsByType['EVEN']->paper_number, 2, '0', STR_PAD_LEFT) }}</p>
+                <p class="mt-1 text-slate-600">{{ $selectedPlanDrawsByType['EVEN']->drawn_at?->format('d/m/Y H:i') }}</p>
+            @else
+                <p class="mt-1 text-amber-800">Chưa có đề chẵn được bốc cho đúng lớp, môn và ngày thi này.</p>
+            @endif
+        </div>
+        <div class="rounded-lg border {{ ($selectedPlanDrawsByType ?? collect())->has('ODD') ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50' }} p-3 text-sm">
+            <p class="font-extrabold {{ ($selectedPlanDrawsByType ?? collect())->has('ODD') ? 'text-emerald-800' : 'text-amber-800' }}">Đề lẻ</p>
+            @if(($selectedPlanDrawsByType ?? collect())->has('ODD'))
+                <p class="mt-1 font-semibold text-slate-800">{{ $selectedPlanDrawsByType['ODD']->draw_code }} · {{ $selectedPlanDrawsByType['ODD']->exam?->code }}-D{{ str_pad((string) $selectedPlanDrawsByType['ODD']->paper_number, 2, '0', STR_PAD_LEFT) }}</p>
+                <p class="mt-1 text-slate-600">{{ $selectedPlanDrawsByType['ODD']->drawn_at?->format('d/m/Y H:i') }}</p>
+            @else
+                <p class="mt-1 text-amber-800">Chưa có đề lẻ được bốc cho đúng lớp, môn và ngày thi này.</p>
+            @endif
+        </div>
+    </div>
+    <div><label class="exam-label">Cách dồn túi</label><select name="packet_mode" id="simple-packet-mode" class="exam-input" required><option value="">Chọn cách dồn túi</option><option value="SINGLE">1 đề chẵn hoặc 1 đề lẻ</option><option value="DOUBLE">2 đề chẵn và lẻ</option></select></div>
+    <div id="simple-single" class="hidden grid md:grid-cols-2 gap-3"><label class="exam-label">Sử dụng đề<select name="single_variant" class="exam-input mt-1"><option value="EVEN">Đề chẵn</option><option value="ODD">Đề lẻ</option></select></label></div>
+    <div id="simple-double" class="hidden"><label class="exam-label">Túi đề chẵn lấy nhóm SBD</label><select name="double_even_source" class="exam-input"><option value="EVEN">SBD chẵn</option><option value="ODD">SBD lẻ</option></select><p class="exam-help mt-2">Túi đề lẻ sẽ tự động nhận nhóm SBD còn lại.</p></div>
+    <div class="grid md:grid-cols-2 gap-3"><label class="exam-label">Từ số phách<input name="cipher_from" type="number" min="1" class="exam-input mt-1" placeholder="Ví dụ: 1"></label><label class="exam-label">Đến số phách<input name="cipher_to" type="number" min="1" class="exam-input mt-1" placeholder="Ví dụ: 30"></label></div>
+    <button class="mt-3 px-5 py-2 rounded-lg bg-blue-600 text-white font-bold">Lưu dồn túi / đánh phách</button>
+</form>
+<form method="POST" action="{{ route('exam-organization.process') }}" class="exam-card mt-5 space-y-4" data-grading-allocation data-available-papers="{{ $actualPaperCount }}" data-numbered-papers="{{ $totalPaperCount }}">
+    @csrf
+    <input type="hidden" name="plan_id" value="{{ $selectedPlanId }}">
+    <input type="hidden" name="process_type" value="GRADING_HOURS">
+    <h2 class="font-bold text-lg">Phân bài chấm thi và tính giờ chuẩn</h2>
+    <p class="exam-help">Số bài dự kiến đã nhập ở mục 3.2. Tại đây chốt số bài thực tế cho từng giáo viên; tổng số bài giao phải bằng số SBD có mặt. Giờ chuẩn chính thức = số bài thực tế × hệ số chấm bài.</p>
+    <div class="grid gap-3 sm:grid-cols-3 text-sm"><div class="rounded-lg bg-slate-50 p-3">SBD trong lớp: <b>{{ $totalPaperCount }}</b></div><div class="rounded-lg bg-amber-50 p-3">SBD vắng: <b>{{ $absentPaperCount }}</b></div><div class="rounded-lg bg-blue-50 p-3">Tổng bài thực tế: <b>{{ $actualPaperCount }}</b></div></div>
+    @if($totalPaperCount === 0)
+        <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa có SBD nên chưa xác định được số bài thi thực tế. <a class="font-bold underline" href="{{ route('exam-organization.index', ['section' => 'pre_exam', 'plan_id' => $selectedPlanId]) }}">Vào mục 3.2 để đánh SBD</a>, sau đó nhập SBD vắng tại mục 3.3.</div>
+    @endif
+    @forelse($selectedPlan?->graders ?? collect() as $grader)
+        <div class="rounded-lg border border-slate-200 p-3 text-sm" data-grader-allocation>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="font-bold">{{ $grader->instructor?->name ?? '—' }} · {{ $grader->conversionCategory?->name ?? 'Chưa chọn hệ số' }}</div>
+                <span class="rounded-lg bg-blue-50 px-3 py-1 font-bold text-blue-800">{{ $grader->planned_papers === null ? 'Chưa nhập số bài dự kiến' : 'Dự kiến: '.$grader->planned_papers.' bài' }} · {{ $grader->graded_papers === null ? 'Chưa chốt thực tế' : 'Thực tế: '.$grader->graded_papers.' bài' }}</span>
+            </div>
+            <div class="mt-3 grid gap-3 md:grid-cols-2">
+                <div><label class="exam-label">Cách xác định số bài</label><select name="grader_assignments[{{ $grader->id }}][mode]" class="exam-input" data-grader-mode><option value="manual" @selected(old("grader_assignments.{$grader->id}.mode", 'manual') === 'manual')>Nhập số bài</option><option value="class" @selected(old("grader_assignments.{$grader->id}.mode") === 'class')>Chọn lớp — lấy toàn bộ bài có mặt</option></select></div>
+                <div data-manual-papers><label class="exam-label">Số bài thực tế giao cho giáo viên</label><input name="grader_assignments[{{ $grader->id }}][papers]" value="{{ old("grader_assignments.{$grader->id}.papers", $grader->graded_papers ?? $grader->planned_papers ?? 0) }}" type="number" min="0" step="1" class="exam-input" data-grader-papers></div>
+                <div data-class-papers class="hidden"><label class="exam-label">Lớp giao toàn bộ bài</label><select name="grader_assignments[{{ $grader->id }}][class_id]" class="exam-input" data-grader-class><option value="{{ $selectedPlan?->class_id }}">{{ $selectedPlan?->class?->name ?? 'Lớp trong kế hoạch' }} — {{ $totalPaperCount }} SBD − {{ $absentPaperCount }} vắng = {{ $actualPaperCount }} bài</option></select></div>
+            </div>
+            @if($grader->converted_hours !== null)<p class="mt-2 text-blue-700">Đã lưu: {{ $grader->graded_papers ?? 0 }} bài × {{ $grader->conversionCategory?->conversion_value_text ?? '—' }} = {{ number_format((float) $grader->converted_hours, 2) }} giờ chuẩn</p>@endif
+        </div>
+    @empty
+        <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa phân công giáo viên chấm thi nên chưa thể nhập số bài cho từng người. <a class="font-bold underline" href="{{ route('exam-organization.index', ['section' => 'pre_exam', 'plan_id' => $selectedPlanId]) }}#grader-assignment">Vào mục 3.2 để chọn giáo viên và hệ số chấm bài</a>.</div>
+    @endforelse
+    <p class="text-sm font-semibold" data-grading-allocation-summary>Hãy chia đủ {{ $actualPaperCount }} bài thực tế cho các giáo viên.</p>
+    <button class="px-5 py-2 rounded-lg bg-blue-600 text-white font-bold" @disabled($totalPaperCount === 0 || ($selectedPlan?->graders ?? collect())->isEmpty())>Lưu phân bài và giờ chấm thi</button>
+</form>
+<script>
+(() => {
+    const form = document.querySelector('[data-grading-allocation]');
+    if (!form) return;
+    const available = Number(form.dataset.availablePapers);
+    const numbered = Number(form.dataset.numberedPapers);
+    const rows = [...form.querySelectorAll('[data-grader-allocation]')];
+    const summary = form.querySelector('[data-grading-allocation-summary]');
+    const update = () => {
+        if (!rows.length || numbered === 0) {
+            summary.textContent = !rows.length && numbered === 0
+                ? 'Cần phân công giáo viên và đánh SBD trước khi phân bài.'
+                : !rows.length
+                    ? 'Cần phân công giáo viên trước khi phân bài.'
+                    : 'Cần đánh SBD trước khi phân bài.';
+            summary.classList.add('text-red-700');
+            return false;
+        }
+        let assigned = 0;
+        rows.forEach(row => {
+            const classMode = row.querySelector('[data-grader-mode]').value === 'class';
+            const manualInput = row.querySelector('[data-grader-papers]');
+            const classSelect = row.querySelector('[data-grader-class]');
+            row.querySelector('[data-manual-papers]').classList.toggle('hidden', classMode);
+            row.querySelector('[data-class-papers]').classList.toggle('hidden', !classMode);
+            manualInput.disabled = classMode;
+            classSelect.disabled = !classMode;
+            assigned += classMode ? available : Number(manualInput.value || 0);
+        });
+        summary.textContent = `Đã giao ${assigned}/${available} bài. ${assigned === available ? 'Sẵn sàng lưu.' : 'Tổng số bài giao phải bằng số bài thực tế.'}`;
+        summary.classList.toggle('text-red-700', assigned !== available);
+        return assigned === available;
+    };
+    form.addEventListener('change', update);
+    form.addEventListener('input', update);
+    form.addEventListener('submit', event => {
+        if (!update()) {
+            event.preventDefault();
+            window.alert('Tổng số bài giao cho giáo viên phải bằng số bài thực tế của lớp.');
+        }
+    });
+    update();
+})();
+</script>
   @if(false)
   <div class="exam-card mt-5 overflow-auto"><h2 class="font-bold text-lg mb-3">Nhật ký túi</h2><table class="w-full text-sm"><thead><tr><th class="text-left p-3">Tên kỳ thi</th><th class="text-left p-3">Lớp</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Số túi</th><th class="text-left p-3">Số lượng học viên trong túi</th><th class="text-left p-3">Thời gian dồn túi</th></tr></thead><tbody>@foreach($packetLogs as $packetLog)<tr class="border-t"><td class="p-3">{{ ($selectedPlan ?? null)?->name ?? '—' }}</td><td class="p-3">{{ ($selectedPlan ?? null)?->class?->name ?? '—' }}</td><td class="p-3">{{ ($selectedPlan ?? null)?->subject?->name ?? '—' }}</td><td class="p-3 font-bold">{{ $packetLog->method ?? '—' }}</td><td class="p-3">{{ $packetCandidateCounts[$packetLog->method] ?? 0 }}</td><td class="p-3">{{ $packetLog->created_at?->format('d/m/Y H:i:s') }}</td></tr>@endforeach</tbody></table></div>
  @endif
  @endif
  @if($section === 'post_exam' && ($allPacketLogs ?? collect())->count())
- <div class="exam-card mt-5 overflow-auto"><h2 class="font-bold text-lg mb-3">Nhật ký túi</h2><p class="exam-help mb-3">Nhật ký dùng chung cho toàn bộ mục 3.3, không phụ thuộc kế hoạch đang chọn.</p><table class="w-full text-sm"><thead><tr><th class="text-left p-3">Tên kỳ thi</th><th class="text-left p-3">Lớp</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Số túi</th><th class="text-left p-3">Số lượng học viên trong túi</th><th class="text-left p-3">Thời gian dồn túi</th><th class="text-left p-3">In bảng</th></tr></thead><tbody>@foreach($allPacketLogs as $packetLog)<tr class="border-t"><td class="p-3">{{ $packetLog->plan->name ?? '—' }}</td><td class="p-3">{{ $packetLog->plan->class->name ?? '—' }}</td><td class="p-3">{{ $packetLog->plan->subject->name ?? '—' }}</td><td class="p-3 font-bold">{{ $packetLog->method ?? '—' }}</td><td class="p-3">{{ $allPacketCandidateCounts[$packetLog->plan_id.'|'.$packetLog->method] ?? 0 }}</td><td class="p-3">{{ $packetLog->created_at?->format('d/m/Y H:i:s') }}</td><td class="p-3"><button type="button" data-print-packet data-packet-key="{{ $packetLog->plan_id.'|'.$packetLog->method }}" class="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold">In bảng</button></td></tr>@endforeach</tbody></table></div>
+ <div class="exam-card mt-5 overflow-auto"><h2 class="font-bold text-lg mb-3">Nhật ký túi</h2><p class="exam-help mb-3">Nhật ký dùng chung cho toàn bộ mục 3.3, không phụ thuộc kế hoạch đang chọn.</p><table class="w-full text-sm"><thead><tr><th class="text-left p-3">Tên kỳ thi</th><th class="text-left p-3">Lớp</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Số túi</th><th class="text-left p-3">Số lượng học viên trong túi</th><th class="text-left p-3">Thời gian dồn túi</th><th class="text-left p-3">In bảng</th><th class="text-left p-3">Thao tác</th></tr></thead><tbody>@foreach($allPacketLogs as $packetLog)<tr class="border-t"><td class="p-3">{{ $packetLog->plan->name ?? '—' }}</td><td class="p-3">{{ $packetLog->plan->class->name ?? '—' }}</td><td class="p-3">{{ $packetLog->plan->subject->name ?? '—' }}</td><td class="p-3 font-bold">{{ $packetLog->method ?? '—' }}</td><td class="p-3">{{ $allPacketCandidateCounts[$packetLog->plan_id.'|'.$packetLog->method] ?? 0 }}</td><td class="p-3">{{ $packetLog->created_at?->format('d/m/Y H:i:s') }}</td><td class="p-3"><button type="button" data-print-packet data-packet-key="{{ $packetLog->plan_id.'|'.$packetLog->method }}" class="px-3 py-2 rounded-lg bg-blue-600 text-white font-bold">In bảng</button></td><td class="p-3"><div class="exam-actions"><details><summary class="exam-action-btn cursor-pointer border border-blue-300 text-blue-700">Sửa</summary><form method="POST" action="{{ route('exam-organization.logs.update', $packetLog) }}" class="exam-edit-panel">@csrf @method('PATCH')<input type="hidden" name="process_type" value="{{ $packetLog->process_type }}"><label class="exam-label">Số túi / chi tiết<input name="method" value="{{ $packetLog->method }}" class="exam-input"></label><button class="mt-2 exam-action-btn bg-blue-600 text-white">Lưu</button></form></details><form method="POST" action="{{ route('exam-organization.logs.destroy', $packetLog) }}" onsubmit="return confirm('Xóa nhật ký túi này?')">@csrf @method('DELETE')<button class="exam-action-btn border border-red-300 text-red-700">Xóa</button></form></div></td></tr>@endforeach</tbody></table></div>
  @endif
 @if($selectedPlanId && $selectedLogs->count())
 @if(false)
@@ -218,6 +479,7 @@
 @endif
 @endif
 <script>
+(() => {
 const examSpecializations = @json($examSpecializationOptions ?? []);
 const examClasses = @json($examClassOptions ?? []);
 const examSubjects = @json($examSubjectOptions ?? []);
@@ -278,16 +540,56 @@ function bootExamProctorCount() {
     syncRows();
 }
 bootExamProctorCount();
+document.querySelectorAll('[data-assignment-count]').forEach(countInput => {
+    const form = countInput.closest('form');
+    const rows = Array.from(form.querySelectorAll('[data-assignment-row]'));
+    const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+    const updateEstimates = () => {
+        rows.forEach(row => {
+            const papersValue = row.querySelector('[data-planned-papers]').value;
+            const coefficientValue = row.querySelector('[data-grading-category]').selectedOptions[0]?.dataset.coefficient;
+            const estimate = row.querySelector('[data-grader-estimate]');
+            const detail = row.querySelector('[data-grader-estimate-detail]');
+            if (papersValue === '' || coefficientValue === undefined || !Number.isInteger(Number(papersValue)) || Number(papersValue) < 0) {
+                estimate.textContent = '—';
+                detail.textContent = 'Nhập số bài và chọn hệ số để xem giờ chuẩn dự kiến.';
+                return;
+            }
+            const papers = Number(papersValue);
+            const coefficient = Number(coefficientValue);
+            estimate.textContent = `${numberFormat.format(Math.round(papers * coefficient * 100) / 100)} giờ`;
+            detail.textContent = `${papers} bài × ${numberFormat.format(coefficient)} giờ/bài`;
+        });
+    };
+    const syncRows = () => {
+        const count = Math.max(1, Math.min(rows.length, Number(countInput.value || 1)));
+        countInput.value = count;
+        rows.forEach((row, index) => {
+            const visible = index < count;
+            row.classList.toggle('hidden', !visible);
+            row.querySelectorAll('select, input').forEach(field => { field.disabled = !visible; });
+        });
+        if (typeof window.initTomSelects === 'function') window.initTomSelects(form);
+        updateEstimates();
+    };
+    countInput.addEventListener('input', syncRows);
+    countInput.addEventListener('change', syncRows);
+    form.addEventListener('input', updateEstimates);
+    form.addEventListener('change', updateEstimates);
+    syncRows();
+});
 const category=document.getElementById('exam-category'), custom=document.getElementById('custom-exam-wrap'), customInput=document.querySelector('[name="custom_exam_name"]');
 document.querySelectorAll('.exam-plan-picker .exam-label').forEach(label => { label.textContent = 'Chọn kế hoạch thi'; });
 if(category){ const sync=()=>{custom?.classList.toggle('hidden',category.value!=='OTHER'); if(customInput)customInput.required=category.value==='OTHER';}; category.addEventListener('change',sync); sync(); }
+})();
 </script>
 <script>
+(() => {
 const logLabels = {
   VERIFY_VIEW:'Kiểm dò điểm — Xem bảng', VERIFY_PRINT:'Kiểm dò điểm — In bảng',
   CANDIDATE_NUMBER:'Đánh số báo danh', ROOM_ASSIGN:'Xếp phòng thi', CIPHER:'Đánh phách',
   GRADING_DIRECT:'Nhập điểm trực tiếp', GRADING_PACKET:'Nhập điểm theo túi', GRADING_ROOM:'Nhập điểm theo phòng',
-  ABSENT:'Nhập SBD vắng / PQ', PACKET:'Dồn túi', ROOM_REGISTER:'Đăng ký phòng thi',
+  ABSENT:'Nhập SBD vắng / PQ', GRADING_HOURS:'Tính giờ chuẩn chấm thi', PACKET:'Dồn túi', ROOM_REGISTER:'Đăng ký phòng thi',
   DOC_PACKET:'Hướng dẫn dồn túi', DOC_CIPHER:'Hướng dẫn đánh số phách', DOC_MINUTES:'Biên bản chấm thi',
   RESULT_CLASS:'Kết quả lớp', RESULT_GOOD:'Danh sách học viên giỏi', RESULT_WEAK:'Danh sách học viên kém', RESULT_STATISTICS:'Thống kê điểm thi'
 };
@@ -374,7 +676,7 @@ const showProcessLog = (processType, anchorForm) => {
   const roomInput = assignForm.querySelector('input[name="room_name"]');
    if (roomInput) { const select = document.createElement('select'); select.name='room_name'; select.required=true; select.className='exam-input'; select.innerHTML='<option value="">Chọn phòng học</option>'+classroomOptions.map(room => '<option value="'+room.name+'">'+room.name+'</option>').join(''); roomInput.replaceWith(select); }
    const methodSelect = assignForm.querySelector('select[name="method"]');
-   if (methodSelect) { const deskBox = document.createElement('div'); deskBox.className = 'grid grid-cols-2 gap-3'; deskBox.innerHTML = '<label class="exam-label">Số bàn ngang<input type="number" name="desks_horizontal" min="1" required class="exam-input mt-1" placeholder="Ví dụ: 3"></label><label class="exam-label">Số bàn dọc<input type="number" name="desks_vertical" min="1" required class="exam-input mt-1" placeholder="Ví dụ: 7"></label>'; methodSelect.insertAdjacentElement('afterend', deskBox); }
+   if (methodSelect) { const deskBox = document.createElement('div'); deskBox.className = 'grid grid-cols-2 gap-3'; deskBox.innerHTML = '<label class="exam-label">Số cột bàn<input type="number" name="desks_horizontal" min="1" required class="exam-input mt-1" placeholder="Ví dụ: 5"></label><label class="exam-label">Số hàng bàn<input type="number" name="desks_vertical" min="1" required class="exam-input mt-1" placeholder="Ví dụ: 6"></label><p class="exam-help col-span-2">Phòng thi có thể dư bàn so với số học viên; hệ thống chỉ xếp ghế cho học viên thực có.</p>'; methodSelect.insertAdjacentElement('afterend', deskBox); }
    const forms = { CANDIDATE_NUMBER:candidateForm, ROOM_REGISTER_ASSIGN:assignForm };
    Object.values(forms).forEach(form => { form.hidden = false; });
    processLogCard?.remove();
@@ -407,21 +709,13 @@ if (gradingSelect) {
   const placeholder = document.createElement('option'); placeholder.value=''; placeholder.textContent='Chọn chức năng nhập điểm...'; gradingSelect.insertBefore(placeholder, gradingSelect.firstChild); gradingSelect.value='';
   gradingSelect.value = @json($gradingMode);
   const gradingForm = gradingSelect.closest('form');
-  const classField = document.createElement('div');
-  classField.innerHTML = '<label class="exam-label">Lớp nhập điểm</label><select name="grading_class_id" class="exam-input"></select>';
-  const classSelect = classField.querySelector('select');
-  classSelect.innerHTML = '<option value="">Chọn lớp</option>' + @json($classes->map(fn($class) => ['id' => $class->id, 'label' => ($class->code.' — '.$class->name)])->values()).map(item => '<option value="'+item.id+'">'+item.label+'</option>').join('');
-  classSelect.value = @json((string) $gradingClassId);
-  classSelect.disabled = gradingSelect.value !== 'direct';
-  classSelect.addEventListener('change', () => gradingForm.submit());
-  gradingForm.insertBefore(classField, gradingSelect.closest('div').nextElementSibling);
+  const classSelect = gradingForm.querySelector('select[name="grading_class_id"]');
   const roomField = roomSelect?.closest('div');
   const packetField = packetSelect?.closest('div');
   const syncGradingFields = () => {
     const mode = gradingSelect.value;
     if (roomField) roomField.style.display = mode === 'room' ? '' : 'none';
     if (packetField) packetField.style.display = mode === 'packet' ? '' : 'none';
-    classSelect.disabled = mode !== 'direct';
     const processType = mode === 'direct' ? 'GRADING_DIRECT' : (mode === 'room' ? 'GRADING_ROOM' : (mode === 'packet' ? 'GRADING_PACKET' : ''));
     // Mục 3.4 chỉ hiển thị bảng nhập điểm, không chèn bảng thông báo nhật ký phụ.
   };
@@ -431,7 +725,7 @@ if (gradingSelect) {
 const currentSection = new URLSearchParams(window.location.search).get('section');
 const allPacketCandidates = @json($allPacketCandidates ?? []);
 document.querySelectorAll('[data-print-packet]').forEach(button => button.addEventListener('click', () => { const list = allPacketCandidates[button.dataset.packetKey] || []; const win = window.open('', '_blank'); if (!win) return; const doc = win.document; const style = doc.createElement('style'); style.textContent = 'body{font-family:Arial;padding:24px}h1{text-align:center}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #333;padding:8px}th{background:#eee}'; doc.head.appendChild(style); const heading = doc.createElement('h1'); heading.textContent = 'DANH SÁCH TRONG TÚI'; doc.body.appendChild(heading); const table = doc.createElement('table'); const header = doc.createElement('tr'); ['STT','SBD','Họ và tên','Lớp','Số phách'].forEach(text => { const th = doc.createElement('th'); th.textContent = text; header.appendChild(th); }); table.appendChild(header); list.forEach((candidate,index) => { const row = doc.createElement('tr'); [index+1,candidate.candidate_number||'',candidate.student_name||'',candidate.class_name||'',candidate.cipher_number||''].forEach(value => { const td = doc.createElement('td'); td.textContent = value; row.appendChild(td); }); table.appendChild(row); }); doc.body.appendChild(table); const print = doc.createElement('button'); print.textContent = 'In bảng này'; print.onclick = () => { print.remove(); win.print(); }; doc.body.appendChild(print); }));
-if (currentSection === 'post_exam') {
+if (false && currentSection === 'post_exam') {
   const packetForm = document.querySelector('form input[name="process_type"][value="PACKET"]')?.closest('form');
   if (packetForm) {
     const packetTitle = packetForm.querySelector('h2'); if (packetTitle) packetTitle.textContent = 'Dồn túi / Đánh phách';
@@ -441,9 +735,8 @@ if (currentSection === 'post_exam') {
   }
 }
 if (currentSection === 'post_exam') {
-  const simplePacketForm = document.querySelector('form input[name="process_type"][value="PACKET"]')?.closest('form'); const simplePacketConfig = simplePacketForm?.querySelector('.space-y-4');
+  const simplePacketForm = document.querySelector('form input[name="process_type"][value="PACKET"]')?.closest('form'); const simplePacketConfig = simplePacketForm;
   if (simplePacketForm && simplePacketConfig) {
-    simplePacketConfig.innerHTML = '<div><label class="exam-label">Cách dồn túi</label><select name="packet_mode" id="simple-packet-mode" class="exam-input" required><option value="">Chọn cách dồn túi</option><option value="SINGLE">1 đề</option><option value="DOUBLE">2 đề</option></select></div><div id="simple-single" class="hidden grid md:grid-cols-2 gap-3"><label class="exam-label">Sử dụng đề<select name="single_variant" class="exam-input mt-1"><option value="EVEN">Đề chẵn</option><option value="ODD">Đề lẻ</option></select></label></div><div id="simple-double" class="hidden"><label class="exam-label">Túi đề chẵn chọn SBD</label><select name="double_even_source" class="exam-input"><option value="EVEN">SBD chẵn</option><option value="ODD">SBD lẻ</option></select><p class="exam-help mt-2">Túi đề lẻ sẽ tự động nhận nhóm SBD còn lại.</p></div><div class="grid md:grid-cols-2 gap-3"><label class="exam-label">Từ số phách<input name="cipher_from" type="number" min="1" class="exam-input mt-1" placeholder="Ví dụ: 1"></label><label class="exam-label">Đến số phách<input name="cipher_to" type="number" min="1" class="exam-input mt-1" placeholder="Ví dụ: 30"></label></div>';
     const simpleMode = simplePacketConfig.querySelector('#simple-packet-mode'); const singleBox = simplePacketConfig.querySelector('#simple-single'); const doubleBox = simplePacketConfig.querySelector('#simple-double'); simpleMode.addEventListener('change', () => { singleBox.classList.toggle('hidden', simpleMode.value !== 'SINGLE'); doubleBox.classList.toggle('hidden', simpleMode.value !== 'DOUBLE'); });
     simplePacketForm.addEventListener('submit', () => { ['cipher_from', 'cipher_to'].forEach((name) => { const input = simplePacketForm.querySelector(`[name="${name}"]`); if (input && input.value !== '') input.value = String(Math.trunc(Number(input.value))); }); });
   }
@@ -529,8 +822,21 @@ if (currentSection === 'marking_docs') {
 }
 const savedScoreTable = document.querySelector('input[name^="scores["]')?.closest('form')?.querySelector('table');
 const allGradingCandidates = @json($allGradingCandidates ?? []);
+const cleanScoreTableForOutput = (table) => {
+  const output = table.cloneNode(true);
+  output.querySelectorAll('input').forEach(input => {
+    const cell = input.closest('td');
+    if (cell) cell.textContent = input.value || '';
+  });
+  const actionIndex = [...(output.querySelector('tr')?.children || [])].findIndex(cell => cell.textContent.trim().toLowerCase().includes('thao tác'));
+  if (actionIndex >= 0) {
+    output.querySelectorAll('tr').forEach(row => row.children[actionIndex]?.remove());
+  }
+  output.querySelectorAll('details, form, button, .exam-actions, .exam-edit-panel').forEach(item => item.remove());
+  return output;
+};
 const scoreTableForOutput = (planId) => {
-  if (String(planId) === String(@json($selectedPlanId)) && savedScoreTable) { const table = savedScoreTable.cloneNode(true); table.querySelectorAll('input').forEach(input => { const cell = input.closest('td'); if (cell) cell.textContent = input.value || ''; }); return table; }
+  if (String(planId) === String(@json($selectedPlanId)) && savedScoreTable) return cleanScoreTableForOutput(savedScoreTable);
   const table = document.createElement('table'); table.className = 'w-full text-sm'; const header = document.createElement('tr'); ['STT','SBD','Họ và tên','Lớp','Phòng / Túi','Điểm'].forEach(text => { const th = document.createElement('th'); th.textContent = text; header.appendChild(th); }); table.appendChild(header);
   (allGradingCandidates[planId] || []).forEach((candidate, index) => { const row = document.createElement('tr'); [index+1,candidate.candidate_number||'',candidate.student_name||'',candidate.class_name||'',candidate.room_name||candidate.packet_number||'—',candidate.score ?? ''].forEach(value => { const td = document.createElement('td'); td.textContent = value; row.appendChild(td); }); table.appendChild(row); }); return table;
 };
@@ -547,6 +853,39 @@ document.querySelectorAll('[data-print-score]').forEach(button => button.addEven
   const heading = doc.createElement('h1'); heading.textContent = 'BẢNG ĐIỂM'; doc.body.appendChild(heading); const note = doc.createElement('p'); note.textContent = 'Kế hoạch ID: ' + button.dataset.planId; doc.body.appendChild(note); doc.body.appendChild(table);
   const printButton = doc.createElement('button'); printButton.textContent = 'In bảng này'; printButton.style.marginTop = '18px'; printButton.onclick = () => { printButton.remove(); printWindow.print(); }; doc.body.appendChild(printButton);
 }));
+function bootExamInlineEditRows() {
+  document.querySelectorAll('td details').forEach((details, index) => {
+    if (details.dataset.inlineEditBound === '1') return;
+    const row = details.closest('tr');
+    const summary = details.querySelector('summary');
+    const panel = details.querySelector('.exam-edit-panel, form');
+    if (!row || !summary || !panel) return;
+    details.dataset.inlineEditBound = '1';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = summary.className.replace('cursor-pointer', '').trim() || 'exam-action-btn border border-blue-300 text-blue-700';
+    toggle.textContent = summary.textContent.trim() || 'Sửa';
+    const editRow = document.createElement('tr');
+    editRow.className = 'exam-inline-edit-row border-t bg-blue-50';
+    editRow.hidden = true;
+    const editCell = document.createElement('td');
+    editCell.colSpan = row.children.length;
+    editCell.className = 'p-3';
+    editCell.appendChild(panel);
+    editRow.appendChild(editCell);
+    row.insertAdjacentElement('afterend', editRow);
+    details.replaceWith(toggle);
+    toggle.addEventListener('click', () => {
+      const willShow = editRow.hidden;
+      const table = row.closest('table');
+      table?.querySelectorAll('.exam-inline-edit-row').forEach(item => {
+        if (item !== editRow) item.hidden = true;
+      });
+      editRow.hidden = !willShow;
+    });
+  });
+}
+bootExamInlineEditRows();
 const sectionChoices = {};
 if (sectionChoices[currentSection]) {
   const forms = sectionChoices[currentSection].map(([key]) => document.querySelector('form input[name="process_type"][value="'+key+'"]')?.closest('form')).filter(Boolean);
@@ -560,11 +899,11 @@ if (sectionChoices[currentSection]) {
     select.addEventListener('change', sync); sync();
   }
 }
-document.querySelectorAll('.exam-card').forEach(function(card){
+if (false) document.querySelectorAll('.exam-card').forEach(function(card){
   const heading = card.querySelector('h2');
   if (heading && heading.textContent.includes('Nhật ký xử lý kế hoạch thi')) card.remove();
 });
-if (new URLSearchParams(window.location.search).get('section') !== 'planning') {
+if (false && new URLSearchParams(window.location.search).get('section') !== 'planning') {
   document.querySelectorAll('.exam-card').forEach(function(card){
     const heading = card.querySelector('h2');
     if (heading && heading.textContent.includes('Danh sách kế hoạch thi')) card.remove();
@@ -580,8 +919,10 @@ document.querySelectorAll('form.exam-card').forEach(function(form){
   if (type === 'GRADING_DIRECT' || type === 'GRADING_PACKET' || type === 'GRADING_ROOM') form.classList.add('score-card');
   if (type && (type.startsWith('DOC_') || type.startsWith('RESULT_'))) form.classList.add('print-action');
 });
+})();
 </script>
 <script>
+(() => {
 const scoreForm = false && document.querySelector('form[action*="exam-organization/process"] table');
 if (scoreForm) {
   const printButton = document.createElement('button');
@@ -590,6 +931,7 @@ if (scoreForm) {
   printButton.onclick = () => window.print();
   scoreForm.closest('form').appendChild(printButton);
 }
+})();
 </script>
  </div>
 @endsection

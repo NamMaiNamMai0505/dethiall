@@ -57,10 +57,16 @@ class ExamController extends Controller
         abort_unless($course->lessons()->whereIn('id', $lessonIds)->count() === count($lessonIds), 422, 'Có bài học không thuộc khóa học này.');
         $parser = app(EssayExamController::class);
         $rows = $parser->parseImportRows($parser->readImportText($request->file('file')));
-        $rows = array_values(array_filter($rows, fn ($row) => ($row['question_type'] ?? '') === 'multiple_choice' && count($row['options'] ?? []) >= 2));
+        $rows = array_values(array_filter($rows, fn ($row) => LmsQuestion::importedType($row['question_type'] ?? null) !== null));
         abort_if(! $rows, 422, 'Không nhận diện được câu trắc nghiệm trong file.');
+        $questions = [];
+        foreach ($rows as $index => $row) {
+            $payload = LmsQuestion::payloadFromImportedRow($row);
+            abort_unless($payload, 422, 'Câu '.($index + 1).' thiếu phương án hoặc đáp án đúng theo dạng câu hỏi.');
+            $questions[] = ['row' => $row, 'payload' => $payload];
+        }
         $lessons = $course->lessons()->whereIn('id', $lessonIds)->get()->keyBy('id');
-        $paperNumbers = collect($rows)->pluck('paper')->map(fn ($paper) => (int) $paper ?: 1)->unique()->sort()->values();
+        $paperNumbers = collect($questions)->pluck('row.paper')->map(fn ($paper) => (int) $paper ?: 1)->unique()->sort()->values();
         abort_if($paperNumbers->count() > count($lessonIds), 422, 'File có nhiều bài hơn số bài học được chọn.');
         $lessonTitle = $lessons->get($lessonIds[0])?->title ?: 'Bài học';
         $bank = LmsQuestionBank::create([
@@ -71,14 +77,16 @@ class ExamController extends Controller
             'status' => 'DRAFT',
         ]);
         $order = 0;
-        foreach ($rows as $row) {
+        foreach ($questions as $question) {
+            $row = $question['row'];
             $paper = max(1, (int) ($row['paper'] ?? 1));
             $lessonId = $lessonIds[$paper - 1] ?? $lessonIds[0];
-            $answer = strtoupper(trim((string) ($row['answer'] ?? '')));
-            $answer = preg_match('/^[A-D]$/', $answer) ? ord($answer) - ord('A') : ($answer === '' ? 0 : $answer);
-            $bank->questions()->create(['lms_lesson_id'=>$lessonId,'type'=>'mcq','stem'=>$row['content'],'options'=>array_values($row['options']),'correct_answer'=>(string)$answer,'points'=>$row['points'] ?? 1,'sort_order'=>++$order]);
+            $bank->questions()->create([
+                'lms_lesson_id' => $lessonId,
+                'sort_order' => ++$order,
+            ] + $question['payload']);
         }
-        return $this->backExam($course, 'Đã import '.count($rows).' câu cho '.$paperNumbers->count().' bài học. Hãy kiểm tra và gửi duyệt một lần.');
+        return $this->backExam($course, 'Đã import '.count($questions).' câu cho '.$paperNumbers->count().' bài học. Hãy kiểm tra và gửi duyệt một lần.');
     }
 
     public function submitBank(Request $request, LmsCourse $course, LmsQuestionBank $bank)
@@ -466,33 +474,44 @@ class ExamController extends Controller
     protected function parseQuestionPayload(Request $request): array
     {
         $data = $request->validate([
-            'type' => 'required|in:mcq,true_false,short',
+            'type' => 'required|in:mcq,mcq_multi,true_false,fill_select,fill_blank,drag_drop,short',
             'stem' => 'required|string|max:5000',
             'options' => 'nullable|string|max:5000',
             'correct_answer' => 'required|string|max:500',
             'points' => 'nullable|numeric|min:0|max:100',
         ]);
 
-        $options = null;
-        if ($data['type'] === 'mcq') {
+        $options = [];
+        if (in_array($data['type'], ['mcq', 'mcq_multi', 'fill_select', 'drag_drop'], true)) {
             $raw = trim((string) ($data['options'] ?? ''));
             $options = array_values(array_filter(array_map('trim', preg_split('/\r\n|\n|\r/', $raw) ?: [])));
             if (count($options) < 2) {
-                return ['error' => 'MCQ cần ≥ 2 phương án (mỗi dòng 1 đáp án).'];
+                return ['error' => 'Dạng câu này cần ≥ 2 phương án (mỗi dòng 1 đáp án).'];
             }
-            $answer = strtoupper(trim($data['correct_answer']));
-            if (preg_match('/^[A-D]$/', $answer)) $data['correct_answer'] = (string) (ord($answer) - ord('A'));
-        } elseif ($data['type'] === 'true_false') {
-            $options = ['true', 'false'];
         }
 
-        return [
-            'type' => $data['type'],
-            'stem' => $data['stem'],
+        if ($data['type'] === 'short') {
+            return [
+                'type' => 'short',
+                'stem' => $data['stem'],
+                'options' => null,
+                'correct_answer' => $data['correct_answer'],
+                'points' => (float) ($data['points'] ?? 1),
+            ];
+        }
+
+        $payload = LmsQuestion::payloadFromImportedRow([
+            'question_type' => $data['type'],
+            'content' => $data['stem'],
             'options' => $options,
-            'correct_answer' => $data['correct_answer'],
-            'points' => (float) ($data['points'] ?? 1),
-        ];
+            'answer' => $data['correct_answer'],
+            'points' => $data['points'] ?? 1,
+        ]);
+        if (! $payload) {
+            return ['error' => 'Đáp án chưa đúng định dạng. Dùng A/C cho nhiều đáp án, 1=A, 2=B cho chỗ trống, hoặc Đúng/Sai.'];
+        }
+
+        return $payload;
     }
 
     protected function backExam(LmsCourse $course, string $message, bool $error = false)

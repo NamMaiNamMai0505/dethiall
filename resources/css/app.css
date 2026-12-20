@@ -1,4 +1,4 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 /* Bootstrap Icons KHÔNG được @import vào đây — đã xác nhận Vite/Lightning
    CSS (bundler CSS của Tailwind v4) làm hỏng escape Unicode trong
    content: "\fXXX" của icon font khi minify, biến mọi glyph thành

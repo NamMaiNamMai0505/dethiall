@@ -6,8 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class EssayExamQuestion extends Model
 {
+    public const OBJECTIVE_TYPES = ['multiple_choice', 'mcq', 'mcq_multi', 'fill_select', 'fill_blank', 'true_false', 'drag_drop', 'short'];
+
     protected $table = 'essay_exam_questions';
-    protected $fillable = ['essay_exam_id', 'lms_lesson_id', 'paper_number', 'paper_status', 'question_number', 'question_type', 'content', 'options', 'answer', 'points'];
+    protected $fillable = ['essay_exam_id', 'lms_lesson_id', 'paper_number', 'paper_status', 'question_number', 'question_type', 'content', 'options', 'answer', 'points', 'difficulty'];
 
     protected $casts = ['options' => 'array'];
 
@@ -35,4 +37,23 @@ class EssayExamQuestion extends Model
     }
 
     public function exam() { return $this->belongsTo(EssayExam::class, 'essay_exam_id'); }
+
+    public function isObjective(): bool
+    {
+        return in_array($this->question_type, self::OBJECTIVE_TYPES, true);
+    }
+
+    public function typeLabel(): string
+    {
+        return match ($this->question_type) {
+            'mcq_multi' => 'Nhiều đáp án',
+            'fill_select' => 'Chọn điền chỗ trống',
+            'fill_blank' => 'Điền chỗ trống',
+            'true_false' => 'Đúng / Sai',
+            'drag_drop' => 'Kéo thả',
+            'short' => 'Điền ngắn',
+            'essay' => 'Tự luận',
+            default => 'Trắc nghiệm',
+        };
+    }
 }

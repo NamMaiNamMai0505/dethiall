@@ -74,6 +74,7 @@
     @include('partials.tom-select-init')
     @include('partials.date-input-theme')
     @include('partials.file-input-theme')
+    @include('partials.print-review')
     @stack('scripts')
 </body>
 </html>
